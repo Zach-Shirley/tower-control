@@ -5,7 +5,7 @@ export const AIRPORTS = [
   { id: 'meadow', name: 'Meadow Field', blurb: 'One runway among the farms. Light planes and a calm sky.', look: 'farm', wind: Math.PI,
     runways: [{ x: 450, y: 760, ang: 0, len: 380, kinds: ALL }], exits: [{ x: 0, y: 330, n: 'A' }, { x: 900, y: 1190, n: 'B' }],
     shifts: [
-      { name: 'First day', seed: 111, planes: 10, gap: [10.8, 7.2], dep: 0, mix: { prop: 1 }, cap: 6, teach: 1 },
+      { name: 'First day', seed: 111, planes: 8, gap: [12, 9], dep: 0, mix: { prop: 1 }, cap: 3, teach: 1 },
       { name: 'Take-offs', seed: 312, planes: 15, gap: [8.1, 5.6], dep: .45, mix: { prop: 1 }, firstKinds: ['prop+', 'prop', 'prop+'], cap: 7 },
       { name: 'Jets arrive', seed: 213, planes: 21, gap: [7.6, 5.1], dep: .4, mix: { prop: 1, jet: 1 }, cap: 8 }],
     endless: { endless: true, gap: [8.2, 0], floor: 3.4, decay: .93, dep: .4, mix: { prop: 1, jet: 1 }, cap: 12, pool: [] } },
@@ -42,6 +42,6 @@ export const AIRPORTS = [
     shifts: [
       { name: 'Snow ploughs', seed: 161, planes: 31, gap: [5.6, 4.1], dep: .33, mix: { prop: 1, jet: 1.5, heavy: .7, heli: .7 }, events: [plow(35, 0, 14), plow(85, 1, 14)], cap: 10 },
       { name: 'Fog and wind', seed: 262, planes: 34, gap: [5.3, 3.7], dep: .35, mix: { prop: 1, jet: 1.5, heavy: .8, heli: .7 }, events: [fog(25, 45), wind(75, 0), plow(110, 0, 12)], cap: 10 },
-      { name: 'The long night', seed: 63, planes: 39, gap: [5.8, 4], dep: .35, mix: { prop: 1, jet: 1.5, heavy: .9, heli: .8 }, events: [storm(22, 90, 200, 120, 5, 1, 60), wind(65, 0), plow(95, 1, 14), fog(120, 45)], cap: 11 }],
+      { name: 'The long night', seed: 63, planes: 39, gap: [6.1, 4.2], dep: .35, mix: { prop: 1, jet: 1.5, heavy: .9, heli: .8 }, events: [storm(22, 90, 200, 120, 5, 1, 60), wind(65, 0), plow(95, 1, 14), fog(120, 45)], cap: 11 }],
     endless: { endless: true, gap: [6.1, 0], floor: 2.8, decay: .945, dep: .35, mix: { prop: 1, jet: 1.5, heavy: .8, heli: .8 }, cap: 14, pool: [{ type: 'plow', r: 0, last: 13 }, g => ({ type: 'wind', ang: g.wind.ang ? 0 : 2.9 }), { type: 'fog', last: 35 }, g => ({ type: 'storm', x: 90, y: 1320, r: 115, vx: 6, vy: 0, life: 50 }), { type: 'plow', r: 1, last: 13 }], eventGap: 40 } },
 ];

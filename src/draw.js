@@ -30,7 +30,7 @@ export class View {
     X.fillStyle = '#060a0c50'; const O = 1200; X.beginPath(); X.rect(-O, -O, W + 2 * O, H + 2 * O); X.rect(0, 0, W, H); X.fill('evenodd');
     X.strokeStyle = '#ffffff26'; X.lineWidth = 1.5 * px; X.strokeRect(0, 0, W, H);
     const held = (ui.held || []).map(id => g.find(id)).filter(Boolean);
-    for (const r of g.runways) this.runway(g, r); for (const q of g.pads) this.pad(g, q, held);
+    for (const r of g.runways) this.taxiway(r); for (const r of [...g.runways].sort((a, b) => g.open(a) - g.open(b))) this.runway(g, r); for (const q of g.pads) this.pad(g, q, held);
     for (const r of g.runways) this.funnel(g, r, held); for (const e of g.exits) this.gate(g, e, held);
     for (const p of g.planes) this.path(g, p, held.includes(p));
     const low = g.planes.filter(p => p.state !== 'fly'), high = g.planes.filter(p => p.state === 'fly'); for (const p of low) this.plane(g, p, held.includes(p)); for (const p of high) this.shadow(p); for (const p of high) this.plane(g, p, held.includes(p));
@@ -40,11 +40,14 @@ export class View {
     for (let i = this.pops.length - 1; i >= 0; i--) { const q = this.pops[i]; q.t += dt; if (q.t > 1.5) { this.pops.splice(i, 1); continue; } const u = q.t / 1.5, up = 34 * px * (1 - (1 - u) * (1 - u)); X.globalAlpha = Math.min(1, 3 * (1 - u)); const x = q.x + (this.wide ? up : 0), y = q.y - (this.wide ? 0 : up); this.text(q.s, x + px, y + px, 17 * px, '#0008'); this.text(q.s, x, y, 17 * px, q.color); X.globalAlpha = 1; }
     if (g.airport.look === 'snow' && ui.shake !== false) this.snow(T);
   }
-  runway(g, r) {
-    const X = this.x, L = r.len, w = 50, dim = !g.open(r); X.save(); X.translate(r.x, r.y); X.rotate(r.ang); const s = r.side, night = g.airport.look === 'snow';
-    // taxiway on the waiting side, apron and buildings on the other
+  taxiway(r) {
+    const X = this.x, L = r.len, s = r.side; X.save(); X.translate(r.x, r.y); X.rotate(r.ang);
     X.fillStyle = '#4d5355'; X.fillRect(-L / 2 - 14, s * 54 - 15, L + 28, 30); for (const x of [-L / 2 + 4, L / 2 - 4]) X.fillRect(x - 15, Math.min(0, s * 54), 30, 54);
     X.strokeStyle = '#d9b84a99'; X.lineWidth = 1.6; X.beginPath(); X.moveTo(-L / 2, s * 54); X.lineTo(L / 2, s * 54); X.stroke();
+    X.restore();
+  }
+  runway(g, r) {
+    const X = this.x, L = r.len, w = 50, dim = !g.open(r); X.save(); X.translate(r.x, r.y); X.rotate(r.ang); const night = g.airport.look === 'snow';
     X.fillStyle = '#0003'; X.fillRect(-L / 2 - 22 + 4, -w / 2 - 2, L + 44, w + 10); X.fillStyle = '#565b5c'; X.fillRect(-L / 2 - 22, -w / 2 - 4, L + 44, w + 8); X.fillStyle = '#2b2f32'; X.fillRect(-L / 2 - 16, -w / 2, L + 32, w);
     X.fillStyle = '#1b1e2066'; for (const e of [-1, 1]) for (let i = 0; i < 5; i++) X.fillRect(e * (L / 2 - 62) - 46 + i * 5, -14 + i * 5.5, 80, 3); // tyre marks
     X.fillStyle = '#e9e7df'; for (const e of [-1, 1]) for (let i = 0; i < 6; i++) X.fillRect(e * (L / 2 - 13) - 11, -20 + i * 7.2, 22, 4); X.fillRect(-L / 2 - 14, -w / 2 + 2, L + 28, 1.4); X.fillRect(-L / 2 - 14, w / 2 - 3.4, L + 28, 1.4);
