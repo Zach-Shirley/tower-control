@@ -1,16 +1,17 @@
 // The rules of Tower Control. No page code here, so scripts can play thousands of shifts.
 // The field is 900 wide and 1500 tall. Wide screens draw it turned a quarter turn; the rules never change.
+import { wrap, prepare, follow } from './line.js';
+export { wrap };
 export const W = 900, H = 1500, STEP = 1 / 60, STRIKES = 3;
 export const FUNNEL = 210, MOUTH = 84, LOCK = 115;
 export const KINDS = {
-  prop:  { name: 'Light plane', speed: 44, r: 18, size: 66, fuel: 120, roll: 3.2, exit: .62 },
-  jet:   { name: 'Jet',         speed: 56, r: 23, size: 82, fuel: 105, roll: 3.6, exit: .74 },
-  heavy: { name: 'Heavy jet',   speed: 62, r: 30, size: 112, fuel: 100, roll: 4.8, exit: .84 },
-  heli:  { name: 'Helicopter',  speed: 40, r: 17, size: 60, fuel: 125, roll: 4.2, exit: 0 },
+  prop:  { name: 'Light plane', speed: 44, turn: 30, r: 18, size: 66, fuel: 98, roll: 3.2, exit: .62 },
+  jet:   { name: 'Jet',         speed: 56, turn: 34, r: 23, size: 82, fuel: 86, roll: 3.6, exit: .74 },
+  heavy: { name: 'Heavy jet',   speed: 62, turn: 40, r: 30, size: 112, fuel: 82, roll: 4.8, exit: .84 },
+  heli:  { name: 'Helicopter',  speed: 40, turn: 24, r: 17, size: 60, fuel: 102, roll: 4.2, exit: 0 },
 };
-const WAIT = 100, TAU = Math.PI * 2;
+const WAIT = 80, TAU = Math.PI * 2;
 export const hyp = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
-export const wrap = a => { a = (a + Math.PI) % TAU; return (a < 0 ? a + TAU : a) - Math.PI; };
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 export function rng(seed) { let s = seed >>> 0; return () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 
@@ -19,7 +20,8 @@ export class Game {
   constructor(airport, shift, { seed = shift.seed || 1, pace = 1 } = {}) {
     this.airport = airport; this.shift = shift; this.pace = pace; this.rand = rng(seed); this.t = 0; this.nextId = 1;
     this.planes = []; this.coming = []; this.events = []; this.strikes = 0; this.landed = 0; this.departed = 0; this.lost = 0; this.goarounds = 0; this.onTime = 0; this.score = 0;
-    this.spawned = 0; this.total = shift.endless ? Infinity : shift.planes; this.nextSpawn = shift.first ?? 1.5; this.over = false; this.won = false; this.lastArrival = true;
+    this.spawned = 0; this.total = shift.endless ? Infinity : shift.planes; this.nextSpawn = shift.first ?? 1.5; this.over = false; this.won = false; this.late = 0;
+    this.calm = shift.calm || 1; this.due = shift.due || [40, 22]; // seconds an arrival has to land, and a waiting plane to start its take-off, to be on time
     this.storms = []; this.fog = 0; this.pendingWind = null; this.plow = null;
     this.runways = airport.runways.map((r, i) => {
       const c = Math.cos(r.ang), s = Math.sin(r.ang), h = r.len / 2;
@@ -52,87 +54,82 @@ export class Game {
 
   // --- plane paths
   left(p) { let d = 0, x = p.x, y = p.y; for (const q of p.path) { d += hyp(x, y, q.x, q.y); x = q.x; y = q.y; } return d; }
-  dropPath(p) { p.path = []; p.land = null; p.exitSet = false; p.pen = null; }
+  dropPath(p) { p.path = []; p.land = null; p.exitSet = false; p.pen = null; p.at = null; p.h0 = null; }
   canSteer(p) { return p.state === 'hold' || (p.state === 'fly' && !(p.land && this.left(p) < LOCK)); }
-  begin(id) {
-    const p = this.find(id); if (!p || this.over || !this.canSteer(p)) return false;
-    if (p.state === 'hold') { p.route = []; p.go = false; p.exitSet = false; p.penStart = { x: p.x, y: p.y }; p.pen = { x: p.x, y: p.y, live: true }; return true; }
-    // the old line stays in use until the new one has really started
-    p.pen = { x: p.x, y: p.y, live: true, fresh: true }; return true;
-  }
-  tail(p) { // last point and direction of the line being drawn
-    const l = p.state === 'hold' ? p.route : p.path;
-    if (!l.length) return p.state === 'hold' ? null : { x: p.x, y: p.y, a: p.a };
-    const b = l[l.length - 1], a = l.length > 1 ? l[l.length - 2] : p; return { x: b.x, y: b.y, a: Math.atan2(b.y - a.y, b.x - a.x) };
+  begin(id, x, y) { // x, y: where the finger touched, which is rarely the exact middle of the plane
+    const p = this.find(id); if (!p || this.over || !this.canSteer(p)) return false; x ??= p.x; y ??= p.y;
+    p.pen = { x, y, raw: [{ x, y }], live: true, fresh: true, run: 0 };
+    if (p.state === 'hold') { p.route = []; p.go = false; p.exitSet = false; p.penStart = { x: p.x, y: p.y }; }
+    return true; // a flying plane keeps its old line until the new one has really started
   }
   // Adds a pen position. Returns 'land', 'exit' when the line has snapped to its goal, a reason string when refused, or ''.
   extend(id, x, y) {
-    const p = this.find(id); if (!p || !p.pen || !p.pen.live) return '';
-    x = clamp(x, 12, W - 12); y = clamp(y, 12, H - 12);
-    const pen = p.pen, d = hyp(pen.x, pen.y, x, y);
-    if (p.state === 'hold') {
-      if (!p.route.length) { if (hyp(p.penStart.x, p.penStart.y, x, y) < 90) return ''; const e = this.takeoffEnd(p); p.route = [{ x: e.x, y: e.y }, { x: e.x + e.dx * 55, y: e.y + e.dy * 55 }]; this.arc(p.route, x, y, 38); if (this.clip(p.route, pen)) return 'storm'; pen.x = x; pen.y = y; return this.snap(p, x, y); }
-    } else if (pen.fresh) {
-      if (hyp(p.x, p.y, x, y) < 48) return '';
-      this.dropPath(p); p.pen = pen; pen.fresh = false; this.arc(p.path, x, y, 34, p); if (this.clip(p.path, pen)) return 'storm'; pen.x = x; pen.y = y; return this.snap(p, x, y);
-    }
-    if (d < 12) return '';
-    const list = p.state === 'hold' ? p.route : p.path, n = Math.ceil(d / 16);
-    const px = pen.x, py = pen.y;
+    const p = this.find(id); if (!p || !p.pen || !p.pen.live) return ''; const pen = p.pen, x0 = pen.x, y0 = pen.y;
+    x = clamp(x, 12, W - 12); y = clamp(y, 12, H - 12); const d = hyp(x0, y0, x, y); if (d < 7) return '';
+    let why = ''; const n = Math.ceil(d / 14);
     for (let i = 1; i <= n; i++) {
-      const qx = px + (x - px) * i / n, qy = py + (y - py) * i / n;
-      if (this.inStorm(qx, qy)) { pen.blocked = true; return 'storm'; }
-      pen.blocked = false; list.push({ x: qx, y: qy }); pen.x = qx; pen.y = qy;
-      const s = this.snap(p, qx, qy); if (s) return s;
+      const qx = x0 + (x - x0) * i / n, qy = y0 + (y - y0) * i / n; if (this.inStorm(qx, qy)) { why = 'storm'; break; }
+      pen.raw.push({ x: qx, y: qy }); pen.run += hyp(pen.x, pen.y, qx, qy); pen.x = qx; pen.y = qy;
+      if (pen.fresh) { if (p.state === 'hold' ? hyp(p.penStart.x, p.penStart.y, qx, qy) < 90 : pen.run < 42) continue; pen.fresh = false; if (p.state === 'fly') { this.dropPath(p); p.pen = pen; p.at = { h: p.a, s: 0 }; } }
+      const s = this.snap(p, qx, qy); if (s === 'land' || s === 'exit') return s; why = s || why;
     }
-    return '';
+    if (!pen.fresh) this.shape(p); return why;
+  }
+  // Works out the line the plane will really fly from the line drawn so far, plus any extra points that finish it.
+  // Points already behind the plane never change, and the picture on screen is always this line.
+  shape(p, extra = [], radius = 1) {
+    const R = KINDS[p.kind].turn * radius, raw = [...p.pen.raw, ...extra];
+    if (p.state === 'hold') {
+      const e = this.takeoffEnd(p), up = { x: e.x + e.dx * 40, y: e.y + e.dy * 40, h: Math.atan2(e.dy, e.dx), s: 0 }; let from = -1, bd = 75;
+      for (let i = 0; i < raw.length; i++) { const d = hyp(raw[i].x, raw[i].y, e.x, e.y); if (d < bd) { bd = d; from = i; } else if (from >= 0 && d > bd + 5) break; } if (from < 0) from = raw.findIndex(q => hyp(q.x, q.y, p.penStart.x, p.penStart.y) > 90); // drawn past the take-off point, or straight to somewhere else
+      const rest = raw.slice(Math.max(0, from)).filter((q, i) => i > 1 || (q.x - e.x) * e.dx + (q.y - e.y) * e.dy > 4 || bd >= 75), out = follow(prepare([bd < 75 ? { x: e.x, y: e.y } : { x: up.x, y: up.y }, ...rest], up.h), up, R, 14); p.route = [{ x: e.x, y: e.y }, { x: up.x, y: up.y }, ...out]; return this.clip(p.route);
+    }
+    const next = p.path[0], a = p.at || { h: p.a, s: 0 }, start = next && next.h !== undefined ? next : { x: p.x, y: p.y, h: a.h + wrap(p.a - a.h), s: a.s };
+    const line = prepare(raw, p.h0 ?? (p.h0 = p.a)); if (!next && p.path.length === 0) { let bd = 1e9, b = start.s; for (let k = Math.floor(start.s); k < Math.min(line.length, start.s + 12); k++) { const d = hyp(line[k].x, line[k].y, start.x, start.y); if (d < bd) { bd = d; b = k; } } start.s = b; }
+    const out = follow(line, start, R, 14); p.path = next ? [next, ...out] : out; return this.clip(p.path);
   }
   end(id) {
     const p = this.find(id); if (!p || !p.pen) return ''; const pen = p.pen; p.pen = null;
-    if (p.state === 'hold') { if (!p.exitSet && p.route.length < 3) { p.route = []; } p.go = true; this.emit('go', { id }); return 'go'; } // a plain tap also clears it for take-off
-    if (!pen.fresh && !p.land && !p.exitSet) { while (p.path.length && this.inStorm(p.path[p.path.length - 1].x, p.path[p.path.length - 1].y, 38)) p.path.pop(); this.smooth(p.path); } // leave room to turn away
+    if (p.state === 'hold') { p.go = true; this.emit('go', { id }); return 'go'; } // a plain tap also clears it for take-off
+    if (!pen.fresh && !p.land && !p.exitSet) while (p.path.length && this.inStorm(p.path[p.path.length - 1].x, p.path[p.path.length - 1].y, 38)) p.path.pop(); // leave room to turn away
     return '';
   }
-  smooth(l) { for (let k = 0; k < 2; k++) for (let i = 1; i < l.length - 1; i++) { l[i].x = (l[i - 1].x + 2 * l[i].x + l[i + 1].x) / 4; l[i].y = (l[i - 1].y + 2 * l[i].y + l[i + 1].y) / 4; } }
-  // A believable turn from where the plane is pointing toward the pen, then straight to it.
-  arc(list, tx, ty, R, from) {
-    let x, y, a; if (from) { x = from.x; y = from.y; a = from.a; } else { const q = list[list.length - 1], o = list[list.length - 2]; x = q.x; y = q.y; a = Math.atan2(q.y - o.y, q.x - o.x); }
-    const turn = wrap(Math.atan2(ty - y, tx - x) - a) < 0 ? -1 : 1, st = 9;
-    for (let i = 0; i < 60; i++) {
-      const w = wrap(Math.atan2(ty - y, tx - x) - a); if (Math.abs(w) < st / R + .01 || hyp(x, y, tx, ty) < 14) break;
-      a += turn * st / R; x += Math.cos(a) * st; y += Math.sin(a) * st; list.push({ x, y });
-    }
-    const d = hyp(x, y, tx, ty), n = Math.ceil(d / 16); for (let i = 1; i <= n; i++) list.push({ x: x + (tx - x) * i / n, y: y + (ty - y) * i / n });
-  }
-  clip(list, pen) { const i = this.storms.length ? list.findIndex(q => this.inStorm(q.x, q.y)) : -1; if (i < 0) return false; list.length = Math.max(1, i); const q = list[list.length - 1]; pen.x = q.x; pen.y = q.y; return true; }
+  clip(list) { const i = this.storms.length ? list.findIndex(q => this.inStorm(q.x, q.y)) : -1; if (i >= 0) list.length = i; return i < 0; }
   takeoffEnd(p) { const r = this.runways[p.run], e = r.ends[r.active], o = r.ends[1 - r.active]; return { x: o.x, y: o.y, dx: e.dx, dy: e.dy }; }
   funnelAt(r, x, y) { // where a point sits in the landing funnel of the active end: along (0 at the runway) and across
     const e = r.ends[r.active], rx = x - e.x, ry = y - e.y; return { along: -(rx * e.dx + ry * e.dy), across: -rx * e.dy + ry * e.dx, e };
   }
+  // Has the pen reached this plane's goal? If so the line is finished for the player.
   snap(p, x, y) {
-    const dep = p.dep, list = p.state === 'hold' ? p.route : p.path;
-    if (dep) {
+    const pen = p.pen;
+    if (p.dep) {
       const g = this.exits[p.exit]; if (!this.atExit(g, x, y, 70)) return '';
-      const ox = g.edge === 'l' ? -120 : g.edge === 'r' ? W + 120 : g.x, oy = g.edge === 't' ? -120 : g.edge === 'b' ? H + 120 : g.y;
-      if (p.pen) p.pen.live = false; if (list.length > 6) this.smooth(list); list.push({ x: (x + g.x) / 2, y: (y + g.y) / 2 }, { x: ox, y: oy }); p.exitSet = true; this.emit('routed', { id: p.id, exit: g.i }); return 'exit';
+      const v = g.edge === 'l' || g.edge === 'r', s = g.edge === 'l' || g.edge === 't' ? -1 : 1, ex = v ? (s < 0 ? 0 : W) : clamp(x, g.x - 60, g.x + 60), ey = v ? clamp(y, g.y - 60, g.y + 60) : (s < 0 ? 0 : H), out = v ? [{ x: ex, y: ey }, { x: ex + s * 150, y: ey }] : [{ x: ex, y: ey }, { x: ex, y: ey + s * 150 }];
+      for (const k of [1, .75, .55]) { this.shape(p, out, k); const l = p.state === 'hold' ? p.route : p.path, i = l.findIndex(q => this.atExit(g, q.x, q.y, 12)); if (i < 0) continue; l.length = i + 1; l.push(out[1]); pen.live = false; p.exitSet = true; this.emit('routed', { id: p.id, exit: g.i }); return 'exit'; }
+      return '';
     }
-    if (p.kind === 'heli') for (const q of this.pads) if (hyp(q.x, q.y, x, y) < 58) { if (p.pen) p.pen.live = false; if (list.length > 6) this.smooth(list); list.push({ x: q.x, y: q.y }); p.land = { pad: true, r: q.i }; this.emit('routed', { id: p.id }); return 'land'; }
+    if (p.kind === 'heli') for (const q of this.pads) if (hyp(q.x, q.y, x, y) < 58) { // helicopters can slow down and turn on the spot over the H
+      this.shape(p, [{ x: q.x, y: q.y }], .7); const l = p.path; let b = -1, bd = 60; l.forEach((o, i) => { const d = hyp(o.x, o.y, q.x, q.y); if (d < bd) { bd = d; b = i; } }); if (b < 0) continue; l.length = b + 1; this.ease(l, q.x, q.y); pen.live = false; p.land = { pad: true, r: q.i }; this.emit('routed', { id: p.id }); return 'land'; }
     let why = '';
     for (const r of this.runways) {
       const f = this.funnelAt(r, x, y); if (f.along < 26 || f.along > FUNNEL || Math.abs(f.across) > 26 + (MOUTH - 26) * f.along / FUNNEL) continue;
       if (p.kind === 'heli') { why = 'pad'; continue; }
       if (!r.kinds.includes(p.kind)) { why = 'kind'; continue; }
       if (!this.open(r)) { why = 'closed'; continue; }
-      const t = this.tail(p), e = f.e, off = Math.abs(wrap(t.a - Math.atan2(e.dy, e.dx)));
+      const e = f.e, l = pen.raw, b = l[Math.max(0, l.length - 4)], c = l[l.length - 1], to = Math.atan2(e.dy, e.dx), off = Math.abs(wrap(Math.atan2(c.y - b.y, c.x - b.x) - to));
       if (off > (f.along > 110 ? 1.95 : f.along > 60 ? 1.1 : .6)) { why = 'angle'; continue; }
-      if (p.pen) p.pen.live = false; if (list.length > 6) this.smooth(list);
-      const join = Math.max(12, f.along - 90), k = Math.min(60, (f.along - join) * .6), cx = e.x - e.dx * join, cy = e.y - e.dy * join;
-      const x1 = x + Math.cos(t.a) * k, y1 = y + Math.sin(t.a) * k, x2 = cx - e.dx * k, y2 = cy - e.dy * k;
-      for (let i = 1; i <= 8; i++) { const u = i / 8, v = 1 - u; list.push({ x: v * v * v * x + 3 * v * v * u * x1 + 3 * v * u * u * x2 + u * u * u * cx, y: v * v * v * y + 3 * v * v * u * y1 + 3 * v * u * u * y2 + u * u * u * cy }); }
-      list.push({ x: e.x, y: e.y }); p.land = { r: r.i, end: r.active }; this.emit('routed', { id: p.id, r: r.i }); return 'land';
+      const far = Math.max(10, f.along - 45 - Math.abs(f.across) * .6), mid = { x: e.x - e.dx * far, y: e.y - e.dy * far }, end = { x: e.x + e.dx * 60, y: e.y + e.dy * 60 }; let ok = false;
+      for (const k of [1, .75, .55, .4]) { // fly it in at the normal turn if it fits, a little tighter if it does not
+        if (!this.shape(p, [mid, end], k)) continue; const path = p.path, i = path.findIndex(q => { const o = this.funnelAt(r, q.x, q.y); return o.along < 34 && o.along > 4 && Math.abs(o.across) < 24 && Math.abs(wrap(q.h - to)) < .5; }); if (i < 0) continue;
+        path.length = i + 1; this.ease(path, e.x - e.dx * Math.max(2, this.funnelAt(r, path[i].x, path[i].y).along), e.y - e.dy * Math.max(2, this.funnelAt(r, path[i].x, path[i].y).along)); path.push({ x: e.x, y: e.y }); ok = true; break;
+      }
+      if (!ok) { why = 'angle'; continue; }
+      pen.live = false; p.land = { r: r.i, end: r.active }; this.emit('routed', { id: p.id, r: r.i }); return 'land';
     }
     return why;
   }
+  // Slides the last stretch of a line sideways, a little more at each point, so it ends exactly at x, y.
+  ease(l, x, y) { const z = l[l.length - 1], dx = x - z.x, dy = y - z.y, n = Math.min(l.length - 1, 16); for (let i = 0; i <= n; i++) { const u = 1 - i / (n + 1), w = u * u * (3 - 2 * u), q = l[l.length - 1 - i]; q.x += dx * w; q.y += dy * w; } }
   atExit(g, x, y, depth) { const lat = g.edge === 'l' || g.edge === 'r' ? Math.abs(y - g.y) : Math.abs(x - g.x), d = g.edge === 'l' ? x : g.edge === 'r' ? W - x : g.edge === 't' ? y : H - y; return lat < 95 && d < depth; }
   inStorm(x, y, pad = 0) { for (const s of this.storms) if (hyp(s.x, s.y, x, y) < s.r * s.k + pad) return s; return null; }
   find(id) { return this.planes.find(p => p.id === id); }
@@ -150,7 +147,7 @@ export class Game {
     if (dep) {
       const rs = this.runways.filter(r => r.kinds.includes(kind) && !r.noDep); if (!rs.length) return this.arrive(kind);
       const count = r => this.planes.filter(p => p.state === 'hold' && p.run === r.i).length; rs.sort((a, b) => count(a) - count(b)); const r = rs[0];
-      const p = { id: this.nextId++, kind, dep: true, state: 'hold', run: r.i, exit: Math.floor(this.rand() * this.exits.length), path: [], route: [], go: false, wait: WAIT, born: this.t, safe: 0, alt: 0, clock: 0 };
+      const p = { id: this.nextId++, kind, dep: true, state: 'hold', run: r.i, exit: Math.floor(this.rand() * this.exits.length), path: [], route: [], go: false, wait: WAIT * this.calm, due: this.due[1], born: this.t, safe: 0, alt: 0, clock: 0 };
       const q = this.slot(r, count(r)); p.x = q.x + q.nx * 60; p.y = q.y + q.ny * 60; p.a = q.a; this.planes.push(p); this.spawned++; this.emit('waiting', { id: p.id }); return true;
     }
     return this.arrive(kind);
@@ -175,18 +172,18 @@ export class Game {
   step(dt = STEP) {
     if (this.over) return; this.t += dt; const f = dt * this.pace;
     if (this.spawned < this.total && this.t >= this.nextSpawn) { const busy = this.planes.length + this.coming.length; if (busy < (this.shift.cap || 9) && this.plan()) this.nextSpawn = this.t + this.gap() / this.pace * (.8 + this.rand() * .4); else this.nextSpawn = this.t + 1; }
-    for (let i = this.coming.length - 1; i >= 0; i--) { const c = this.coming[i]; if (this.t >= c.at) { this.coming.splice(i, 1); this.planes.push({ id: this.nextId++, kind: c.kind, dep: false, state: 'fly', x: c.x, y: c.y, a: c.a, path: [], land: null, fuel: KINDS[c.kind].fuel, born: this.t, safe: 0, alt: 1, clock: 0 }); this.emit('arrived', { id: this.nextId - 1 }); } }
+    for (let i = this.coming.length - 1; i >= 0; i--) { const c = this.coming[i]; if (this.t >= c.at) { this.coming.splice(i, 1); this.planes.push({ id: this.nextId++, kind: c.kind, dep: false, state: 'fly', x: c.x, y: c.y, a: c.a, path: [], land: null, fuel: KINDS[c.kind].fuel * this.calm, due: this.due[0], born: this.t, safe: 0, alt: 1, clock: 0 }); this.emit('arrived', { id: this.nextId - 1 }); } }
     if (!this.planes.length && !this.coming.length && this.spawned) this.nextSpawn = Math.min(this.nextSpawn, this.t + .6); // never leave the sky empty
     this.weather(f);
     for (const r of this.runways) if (r.busy > 0) r.busy = Math.max(0, r.busy - f);
     for (const q of this.pads) if (q.busy > 0) q.busy = Math.max(0, q.busy - f);
-    const line = {}; for (const p of [...this.planes]) { if (p.safe > 0) p.safe -= f; p.clock += f; this[p.state](p, f, line); if (this.over) return; }
+    const line = {}; for (const p of [...this.planes]) { if (p.safe > 0) p.safe -= f; p.clock += f; if (p.due > 0 && (p.state === 'hold' || (p.state === 'fly' && !p.dep)) && (p.due -= f) <= 0) { this.late++; this.emit('late', { id: p.id, dep: p.dep, x: p.x, y: p.y }); } this[p.state](p, f, line); if (this.over) return; }
     this.separation();
     if (this.spawned >= this.total && !this.planes.length && !this.coming.length && !this.over) { this.over = this.won = true; this.emit('won'); }
   }
   strike(why, p, q) { this.strikes++; this.emit('strike', { why, id: p.id, other: q && q.id, x: q ? (p.x + q.x) / 2 : p.x, y: q ? (p.y + q.y) / 2 : p.y }); if (this.strikes >= STRIKES) { this.over = true; this.emit('lost', { why }); } }
   remove(p) { const i = this.planes.indexOf(p); if (i >= 0) this.planes.splice(i, 1); }
-  done(p) { const quick = this.t - p.born < (p.dep ? 60 : 62) / this.pace; if (quick) this.onTime++; const pts = 100 + (quick ? 50 : 0); this.score += pts; p.dep ? this.departed++ : this.landed++; this.emit(p.dep ? 'departed' : 'landed', { id: p.id, pts, quick, x: p.x, y: p.y }); }
+  done(p) { const quick = p.due > 0; if (quick) this.onTime++; const pts = 100 + (quick ? 50 : 0); this.score += pts; p.dep ? this.departed++ : this.landed++; this.emit(p.dep ? 'departed' : 'landed', { id: p.id, pts, quick, x: p.x, y: p.y }); }
   crossing(r) { return this.runways.filter(o => o !== r && (r.crosses || []).includes(o.i)); }
   busy(r) { return r.busy > 0 || this.crossing(r).some(o => o.busy > 0); }
   hold(p, f, line) {
@@ -217,7 +214,7 @@ export class Game {
     if (p.path.length && !locked && this.storms.length) { let d = 0, x = p.x, y = p.y, hit = null; for (const q of p.path) { d += hyp(x, y, q.x, q.y); x = q.x; y = q.y; if (d > 60) break; if ((hit = this.inStorm(x, y))) break; } if (hit) { this.dropPath(p); this.emit('stormturn', { id: p.id }); } }
     if (p.path.length) {
       let go = v * f; const ox = p.x, oy = p.y;
-      while (go > 0 && p.path.length) { const q = p.path[0], d = hyp(p.x, p.y, q.x, q.y); if (d <= go) { p.x = q.x; p.y = q.y; go -= d; p.path.shift(); } else { p.x += (q.x - p.x) / d * go; p.y += (q.y - p.y) / d * go; go = 0; } }
+      while (go > 0 && p.path.length) { const q = p.path[0], d = hyp(p.x, p.y, q.x, q.y); if (d <= go) { p.x = q.x; p.y = q.y; go -= d; if (q.h !== undefined) p.at = { h: q.h, s: q.s }; p.path.shift(); } else { p.x += (q.x - p.x) / d * go; p.y += (q.y - p.y) / d * go; go = 0; } }
       if (hyp(ox, oy, p.x, p.y) > .01) p.a += wrap(Math.atan2(p.y - oy, p.x - ox) - p.a) * Math.min(1, 9 * f);
     } else {
       const m = 85, out = (p.x < m && Math.cos(p.a) < .2) || (p.x > W - m && Math.cos(p.a) > -.2) || (p.y < m && Math.sin(p.a) < .2) || (p.y > H - m && Math.sin(p.a) > -.2), s = this.inStorm(p.x + Math.cos(p.a) * 70, p.y + Math.sin(p.a) * 70, 40) || this.inStorm(p.x, p.y, 45);
@@ -268,5 +265,8 @@ export class Game {
     for (let i = this.storms.length - 1; i >= 0; i--) { const s = this.storms[i]; s.x += s.vx * f; s.y += s.vy * f; s.life -= f; s.k = s.life < 5 ? Math.max(.01, s.k - f / 5) : Math.min(1, s.k + f / 9); if (s.life <= 0) this.storms.splice(i, 1); }
     if (this.plow) { const w = this.plow, r = this.runways[w.r]; if (!w.on && this.t >= w.at && r.busy <= 0) { w.on = true; w.start = this.t; r.closed = 1; this.emit('plow', { r: w.r }); } else if (w.on && this.t >= w.start + w.last) { r.closed = 0; this.plow = null; this.emit('plowdone', { r: w.r }); } }
   }
-  stars() { if (!this.won) return 0; const f = this.onTime / Math.max(1, this.handled); return this.strikes === 0 && f >= .8 ? 3 : this.strikes <= 1 && f >= .5 ? 2 : 1; }
+  // Late planes never end a shift. They decide the third star: about one in ten may be late.
+  get lateLimit() { return Math.max(1, Math.round(this.total * .1)); }
+  reach() { return this.strikes === 0 && this.late <= this.lateLimit ? 3 : this.strikes <= 1 && this.late <= this.total * .4 ? 2 : 1; } // stars still possible
+  stars() { return this.won ? this.reach() : 0; }
 }

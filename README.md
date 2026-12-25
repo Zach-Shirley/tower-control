@@ -6,15 +6,15 @@
 
 Draw a line to land each plane and send each departure to its gate, without letting any two get too close. Six invented airports, 18 shifts of two to four minutes, and an endless mode at each.
 
-**How to play.** Drag from a plane through the green arrows to land it. Drag from a waiting plane to the gate with the same letter; it takes off when the runway is clear. Redraw a line at any time. Planes land into the wind, so when the wind turns, the arrows move to the other end. Three mistakes end a shift. Works with touch or mouse, upright or sideways. Keys: Space or P pause, F double speed, M sound.
+**How to play.** Drag from a plane through the green arrows to land it. Drag from a waiting plane to the gate with the same letter; it takes off when the runway is clear. Redraw a line at any time. Planes land into the wind, so when the wind turns, the arrows move to the other end. Three mistakes end a shift. Rings show how long a plane has to be on time; late planes cost the third star. Works with touch or mouse, upright or sideways. Keys: Space or P pause, F double speed, M sound.
 
 **Run it.** `npm start`, then open http://127.0.0.1:5396/. It is plain HTML and JavaScript with nothing to build or install.
 
 **Checks.** `npm test` for the rules. `node tests/browser.mjs phone` (or `desktop`, `side`) plays it in a real browser; it borrows Playwright from the Airline Network folder next door. `npm run balance` lets automatic players of different skill play every shift.
 
-**Status.** First full version, December 2026. Tested by scripts in Chromium with simulated touch and a mouse: 27 rules tests, 17 browser checks at each of three screen sizes, and a run with the server switched off. Automatic players of different skill measured the difficulty.
+**Status.** First full version, December 2026. Tested by scripts in Chromium with simulated touch and a mouse: 32 rules tests, 17 browser checks at each of three screen sizes, and a run with the server switched off. Automatic players of different skill measured the difficulty.
 
-**Not tested.** A real phone, Safari, the sounds by ear, or people playing, so the real difficulty is a guess.
+**Not tested.** A real phone, Safari, the sounds or the sounds by ear. Zach has played the first version; the time limits added since have only been measured with automatic players.
 
 **Known limits.** Offline play starts working once everything has downloaded, shortly after the first visit. Leaving in the middle of a shift loses that shift. On Red Mesa planes often have to go round again, because each runway blocks the other.
 

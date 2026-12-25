@@ -14,7 +14,7 @@ export class Bot {
     for (const p of g.planes) {
       if (!g.canSteer(p)) continue; const last = this.seen[p.id] ?? -99; let u = 0;
       if (p.state === 'fly') { if (p.warn && g.t - last > 1.2) u = 100 + p.warn * 50; else if (!p.land && !p.exitSet) u = (p.dep ? 40 : 30) + (p.dep ? 0 : Math.max(0, 60 - p.fuel)) + (p.path.length ? -15 : 0) + this.edge(p); else if (g.t - last > s.every && this.conflict(p, null, s.look)) u = 20; }
-      else if (!p.go && !p.exitSet) u = 12 + (100 - p.wait) * .7;
+      else if (!p.go && !p.exitSet) u = 12 + (80 - Math.min(80, p.wait)) * .9 + (p.due > 0 ? Math.max(0, 14 - p.due) : 0);
       if (u > 0) list.push([u + this.r() * 12, p]);
     }
     if (!list.length) { this.next = g.t + .25; return; }
