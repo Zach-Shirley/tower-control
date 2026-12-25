@@ -92,7 +92,9 @@ function finish(pid) { const pen = pens.get(pid); if (!pen) return; pens.delete(
 for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(t, e => finish(e.pointerId));
 function letGo() { for (const k of [...pens.keys()]) finish(k); }
 
-$('#pause').onclick = pause; $('#fast').onclick = e => { fast = !fast; e.currentTarget.blur(); };
+// These act on the press, not the click: right after drawing a line a browser can swallow the click. Keyboard presses still arrive as clicks.
+function press(sel, f) { const b = $(sel); let at = -1e9; b.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); at = performance.now(); f(); }); b.addEventListener('click', () => { if (performance.now() - at > 700) f(); b.blur(); }); }
+press('#pause', pause); press('#fast', () => { fast = !fast; if (g) hud(); });
 addEventListener('keydown', e => { if (e.repeat || e.target.matches?.('input')) return; const k = e.key.toLowerCase(); if (k === 'm') { set().sound = !set().sound; save(); sound(); if (g) note(set().sound ? 'Sound on' : 'Sound off', '', 1.2); } if (!g || g.over) return; if (k === 'escape' || k === 'p') paused ? resume() : pause(); if (k === ' ' && !paused && e.target.tagName !== 'BUTTON') { e.preventDefault(); pause(); } if (k === 'f' && !paused) fast = !fast; });
 document.addEventListener('visibilitychange', () => { if (document.hidden && g && !paused && !g.over) pause(); });
 function fit() { view.layout(parseFloat(getComputedStyle($('#bar')).height) || 56); document.body.classList.toggle('wide', view.wide); if (g) { hud(true); preload(port); } } addEventListener('resize', fit); addEventListener('orientationchange', fit); view.c.addEventListener('contextlost', e => { e.preventDefault(); if (g) pause(); });
