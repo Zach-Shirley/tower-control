@@ -1,6 +1,6 @@
 # Tower Control: status
 
-2026-12-24. Finished first version, local only. Waiting for Foundry to check and publish.
+2026-12-24. Finished first version, live at https://zach-shirley.github.io/tower-control/.
 
 **Open it:** `npm start`, then http://127.0.0.1:5396/ (port can be changed: `node tools/serve.mjs 5400`). Pictures are in `pictures/`.
 
