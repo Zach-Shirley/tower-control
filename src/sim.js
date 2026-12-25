@@ -90,7 +90,7 @@ export class Game {
   end(id) {
     const p = this.find(id); if (!p || !p.pen) return ''; const pen = p.pen; p.pen = null;
     if (p.state === 'hold') { if (!p.exitSet && p.route.length < 3) { p.route = []; } p.go = true; this.emit('go', { id }); return 'go'; } // a plain tap also clears it for take-off
-    if (!pen.fresh && !p.land && !p.exitSet) this.smooth(p.path);
+    if (!pen.fresh && !p.land && !p.exitSet) { while (p.path.length && this.inStorm(p.path[p.path.length - 1].x, p.path[p.path.length - 1].y, 38)) p.path.pop(); this.smooth(p.path); } // leave room to turn away
     return '';
   }
   smooth(l) { for (let k = 0; k < 2; k++) for (let i = 1; i < l.length - 1; i++) { l[i].x = (l[i - 1].x + 2 * l[i].x + l[i + 1].x) / 4; l[i].y = (l[i - 1].y + 2 * l[i].y + l[i + 1].y) / 4; } }
