@@ -27,6 +27,7 @@ export class View {
     const X = this.x, T = this.time = (this.time || 0) + dt, px = 1 / this.k; this.px = px; let sx = 0, sy = 0; if (this.shake > 0 && ui.shake !== false) { const a = this.shake * this.shake * 13; sx = Math.sin(T * 71) * a; sy = Math.sin(T * 93) * a; } this.shake = Math.max(0, this.shake - dt * 1.7);
     X.setTransform(1, 0, 0, 1, 0, 0); X.fillStyle = GROUND[g.airport.look]; X.fillRect(0, 0, this.c.width, this.c.height); this.field(sx, sy);
     const im = preload(g.airport); if (im.complete && im.naturalWidth) X.drawImage(im, -MX, -MY, W + 2 * MX, H + 2 * MY);
+    X.fillStyle = g.airport.look === 'snow' ? '#0a10180d' : '#0a101838'; X.fillRect(-1200, -1200, W + 2400, H + 2400); // calmer ground, so planes and lines stand out
     X.fillStyle = '#060a0c50'; const O = 1200; X.beginPath(); X.rect(-O, -O, W + 2 * O, H + 2 * O); X.rect(0, 0, W, H); X.fill('evenodd');
     X.strokeStyle = '#ffffff26'; X.lineWidth = 1.5 * px; X.strokeRect(0, 0, W, H);
     const held = (ui.held || []).map(id => g.find(id)).filter(Boolean);
