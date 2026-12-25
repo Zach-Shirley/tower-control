@@ -3,10 +3,10 @@
 export const W = 900, H = 1500, STEP = 1 / 60, STRIKES = 3;
 export const FUNNEL = 210, MOUTH = 84, LOCK = 115;
 export const KINDS = {
-  prop:  { name: 'Light plane', speed: 44, r: 18, size: 66, fuel: 120, roll: 4.2, exit: .62 },
-  jet:   { name: 'Jet',         speed: 56, r: 23, size: 82, fuel: 105, roll: 4.8, exit: .74 },
-  heavy: { name: 'Heavy jet',   speed: 62, r: 30, size: 112, fuel: 100, roll: 6.0, exit: .84 },
-  heli:  { name: 'Helicopter',  speed: 40, r: 17, size: 60, fuel: 125, roll: 5.0, exit: 0 },
+  prop:  { name: 'Light plane', speed: 44, r: 18, size: 66, fuel: 120, roll: 3.2, exit: .62 },
+  jet:   { name: 'Jet',         speed: 56, r: 23, size: 82, fuel: 105, roll: 3.6, exit: .74 },
+  heavy: { name: 'Heavy jet',   speed: 62, r: 30, size: 112, fuel: 100, roll: 4.8, exit: .84 },
+  heli:  { name: 'Helicopter',  speed: 40, r: 17, size: 60, fuel: 125, roll: 4.2, exit: 0 },
 };
 const WAIT = 100, TAU = Math.PI * 2;
 export const hyp = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
@@ -71,10 +71,10 @@ export class Game {
     x = clamp(x, 12, W - 12); y = clamp(y, 12, H - 12);
     const pen = p.pen, d = hyp(pen.x, pen.y, x, y);
     if (p.state === 'hold') {
-      if (!p.route.length) { if (hyp(p.penStart.x, p.penStart.y, x, y) < 90) return ''; const e = this.takeoffEnd(p); p.route = [{ x: e.x, y: e.y }, { x: e.x + e.dx * 55, y: e.y + e.dy * 55 }]; this.arc(p.route, x, y, 38); pen.x = x; pen.y = y; return this.snap(p, x, y); }
+      if (!p.route.length) { if (hyp(p.penStart.x, p.penStart.y, x, y) < 90) return ''; const e = this.takeoffEnd(p); p.route = [{ x: e.x, y: e.y }, { x: e.x + e.dx * 55, y: e.y + e.dy * 55 }]; this.arc(p.route, x, y, 38); if (this.clip(p.route, pen)) return 'storm'; pen.x = x; pen.y = y; return this.snap(p, x, y); }
     } else if (pen.fresh) {
       if (hyp(p.x, p.y, x, y) < 48) return '';
-      this.dropPath(p); p.pen = pen; pen.fresh = false; this.arc(p.path, x, y, 34, p); pen.x = x; pen.y = y; return this.snap(p, x, y);
+      this.dropPath(p); p.pen = pen; pen.fresh = false; this.arc(p.path, x, y, 34, p); if (this.clip(p.path, pen)) return 'storm'; pen.x = x; pen.y = y; return this.snap(p, x, y);
     }
     if (d < 12) return '';
     const list = p.state === 'hold' ? p.route : p.path, n = Math.ceil(d / 16);
@@ -104,6 +104,7 @@ export class Game {
     }
     const d = hyp(x, y, tx, ty), n = Math.ceil(d / 16); for (let i = 1; i <= n; i++) list.push({ x: x + (tx - x) * i / n, y: y + (ty - y) * i / n });
   }
+  clip(list, pen) { const i = this.storms.length ? list.findIndex(q => this.inStorm(q.x, q.y)) : -1; if (i < 0) return false; list.length = Math.max(1, i); const q = list[list.length - 1]; pen.x = q.x; pen.y = q.y; return true; }
   takeoffEnd(p) { const r = this.runways[p.run], e = r.ends[r.active], o = r.ends[1 - r.active]; return { x: o.x, y: o.y, dx: e.dx, dy: e.dy }; }
   funnelAt(r, x, y) { // where a point sits in the landing funnel of the active end: along (0 at the runway) and across
     const e = r.ends[r.active], rx = x - e.x, ry = y - e.y; return { along: -(rx * e.dx + ry * e.dy), across: -rx * e.dy + ry * e.dx, e };
@@ -175,6 +176,7 @@ export class Game {
     if (this.over) return; this.t += dt; const f = dt * this.pace;
     if (this.spawned < this.total && this.t >= this.nextSpawn) { const busy = this.planes.length + this.coming.length; if (busy < (this.shift.cap || 9) && this.plan()) this.nextSpawn = this.t + this.gap() / this.pace * (.8 + this.rand() * .4); else this.nextSpawn = this.t + 1; }
     for (let i = this.coming.length - 1; i >= 0; i--) { const c = this.coming[i]; if (this.t >= c.at) { this.coming.splice(i, 1); this.planes.push({ id: this.nextId++, kind: c.kind, dep: false, state: 'fly', x: c.x, y: c.y, a: c.a, path: [], land: null, fuel: KINDS[c.kind].fuel, born: this.t, safe: 0, alt: 1, clock: 0 }); this.emit('arrived', { id: this.nextId - 1 }); } }
+    if (!this.planes.length && !this.coming.length && this.spawned) this.nextSpawn = Math.min(this.nextSpawn, this.t + .6); // never leave the sky empty
     this.weather(f);
     for (const r of this.runways) if (r.busy > 0) r.busy = Math.max(0, r.busy - f);
     for (const q of this.pads) if (q.busy > 0) q.busy = Math.max(0, q.busy - f);
@@ -194,13 +196,13 @@ export class Game {
     p.wait -= f; if (p.wait <= 0 && !p.go) { this.lost++; this.remove(p); this.strike('wait', p); return; }
     if (r.blown && !p.pen) { const o = this.runways.find(o => !o.blown && o.kinds.includes(p.kind)); if (o) { p.run = o.i; p.route = []; p.exitSet = false; this.emit('moved', { id: p.id }); return; } } // taxi to a runway this wind allows
     if (!p.go || p.pen || !this.open(r) || this.busy(r)) return;
-    const need = KINDS[p.kind].roll + 2.2;
+    const need = KINDS[p.kind].roll + 1.5;
     for (const o of this.planes) if (o.state === 'fly' && o.land && !o.land.pad && (o.land.r === r.i || (r.crosses || []).includes(o.land.r)) && this.left(o) / KINDS[o.kind].speed < need) return;
     const e = r.ends[r.active]; p.state = 'takeoff'; p.clock = 0; p.from = { x: p.x, y: p.y, a: p.a }; p.e = { ...e }; p.endPt = this.takeoffEnd(p); r.busy = need * (this.fog > .5 ? 1.25 : 1); this.emit('takeoff', { id: p.id });
     if (p.route.length && hyp(p.route[0].x, p.route[0].y, p.endPt.x, p.endPt.y) > 5) { p.route = []; p.exitSet = false; } // wind turned the runway round
   }
   takeoff(p, f) {
-    const k = KINDS[p.kind], L = 1.6, e = p.e, t = p.clock, len = hyp(e.x, e.y, p.endPt.x, p.endPt.y), target = Math.atan2(e.dy, e.dx);
+    const k = KINDS[p.kind], L = 1.2, e = p.e, t = p.clock, len = hyp(e.x, e.y, p.endPt.x, p.endPt.y), target = Math.atan2(e.dy, e.dx);
     if (t < L) { const u = t / L, s = u * u * (3 - 2 * u); p.x = p.from.x + (e.x + e.dx * 14 - p.from.x) * s; p.y = p.from.y + (e.y + e.dy * 14 - p.from.y) * s; p.a = p.from.a + wrap(target - p.from.a) * s; return; }
     const T = k.roll, u = Math.min(1, (t - L) / T), d = 14 + (len - 14) * u * u * (1.55 - .55 * u); p.x = e.x + e.dx * d; p.y = e.y + e.dy * d; p.a = target; p.alt = clamp((u - .7) / .3, 0, 1) * .5;
     if (u >= 1) { p.state = 'fly'; p.path = p.route.slice(1); p.route = []; p.safe = 1.2; p.alt = .5; if (p.exitSet && !p.path.length) p.exitSet = false; this.emit('airborne', { id: p.id }); }
@@ -209,7 +211,7 @@ export class Game {
     const k = KINDS[p.kind], v = k.speed; p.alt = Math.min(1, p.alt + f * .3);
     if (!p.dep) { p.fuel -= f; if (p.fuel <= 0 && !(p.land && this.left(p) < 260)) { this.lost++; this.remove(p); this.strike('fuel', p); return; } }
     const last = p.land ? this.left(p) : 1e9; if (p.land) p.alt = clamp(last / 260, 0, 1);
-    if (p.land && !p.land.pad && last < 46) { const r = this.runways[p.land.r]; if (this.busy(r)) return this.goAround(p, 'busy'); if (r.closed) return this.goAround(p, 'closed'); r.busy = k.roll * (this.fog > .5 ? 1.5 : 1) + 1.2; p.land.booked = true; p.state = 'touch'; p.e = r.ends[p.land.end]; p.clock = 0; p.path = []; p.start = { x: p.x, y: p.y }; p.slow = this.fog > .5 ? 1.5 : 1; this.done(p); return; }
+    if (p.land && !p.land.pad && last < 46) { const r = this.runways[p.land.r]; if (this.busy(r)) return this.goAround(p, 'busy'); if (r.closed) return this.goAround(p, 'closed'); r.busy = k.roll * (this.fog > .5 ? 1.5 : 1) + .7; p.state = 'touch'; p.e = r.ends[p.land.end]; p.clock = 0; p.path = []; p.start = { x: p.x, y: p.y }; p.slow = this.fog > .5 ? 1.5 : 1; this.done(p); return; }
     if (p.land && p.land.pad && last < 20) { const q = this.pads[p.land.r]; if (q.busy > 0) return this.goAround(p, 'busy'); q.busy = k.roll; p.state = 'pad'; p.clock = 0; p.path = []; this.done(p); return; }
     const locked = p.land && last < LOCK + 60;
     if (p.path.length && !locked && this.storms.length) { let d = 0, x = p.x, y = p.y, hit = null; for (const q of p.path) { d += hyp(x, y, q.x, q.y); x = q.x; y = q.y; if (d > 60) break; if ((hit = this.inStorm(x, y))) break; } if (hit) { this.dropPath(p); this.emit('stormturn', { id: p.id }); } }
@@ -218,9 +220,9 @@ export class Game {
       while (go > 0 && p.path.length) { const q = p.path[0], d = hyp(p.x, p.y, q.x, q.y); if (d <= go) { p.x = q.x; p.y = q.y; go -= d; p.path.shift(); } else { p.x += (q.x - p.x) / d * go; p.y += (q.y - p.y) / d * go; go = 0; } }
       if (hyp(ox, oy, p.x, p.y) > .01) p.a += wrap(Math.atan2(p.y - oy, p.x - ox) - p.a) * Math.min(1, 9 * f);
     } else {
-      const m = 85, out = (p.x < m && Math.cos(p.a) < .2) || (p.x > W - m && Math.cos(p.a) > -.2) || (p.y < m && Math.sin(p.a) < .2) || (p.y > H - m && Math.sin(p.a) > -.2), s = this.inStorm(p.x + Math.cos(p.a) * 50, p.y + Math.sin(p.a) * 50, 25);
+      const m = 85, out = (p.x < m && Math.cos(p.a) < .2) || (p.x > W - m && Math.cos(p.a) > -.2) || (p.y < m && Math.sin(p.a) < .2) || (p.y > H - m && Math.sin(p.a) > -.2), s = this.inStorm(p.x + Math.cos(p.a) * 70, p.y + Math.sin(p.a) * 70, 40) || this.inStorm(p.x, p.y, 45);
       const young = !p.dep && this.t - p.born < 4; let want = null; if (s) want = Math.atan2(p.y - s.y, p.x - s.x); else if (out && !young) want = Math.atan2(H / 2 - p.y, W / 2 - p.x);
-      if (want !== null) { if (!p.turn) p.turn = wrap(want - p.a) < 0 ? -1 : 1; p.a += p.turn * Math.min(Math.abs(wrap(want - p.a)), 1.5 * f); } else p.turn = 0;
+      if (want !== null) { if (!p.turn) p.turn = wrap(want - p.a) < 0 ? -1 : 1; p.a += p.turn * Math.min(Math.abs(wrap(want - p.a)), (s ? 2.4 : 1.5) * f); } else p.turn = 0;
       p.x += Math.cos(p.a) * v * f; p.y += Math.sin(p.a) * v * f;
     }
     if (p.dep && this.atExit(this.exits[p.exit], p.x, p.y, 14)) { this.done(p); p.state = 'gone'; p.clock = 0; }
@@ -232,17 +234,22 @@ export class Game {
   pad(p) { p.alt = Math.max(0, .1 - p.clock * .1); p.fade = clamp((KINDS.heli.roll - p.clock) / 1.2, 0, 1); if (p.clock > KINDS.heli.roll) this.remove(p); }
   gone(p, f) { p.x += Math.cos(p.a) * 70 * f; p.y += Math.sin(p.a) * 70 * f; p.fade = clamp(1 - p.clock, 0, 1); if (p.clock > 1) this.remove(p); }
 
-  at(p, t) { // where a flying plane will be in t seconds if nothing changes
-    let d = KINDS[p.kind].speed * this.pace * t, x = p.x, y = p.y, a = p.a; for (const q of p.path) { const l = hyp(x, y, q.x, q.y); if (l >= d) { const u = d / l; return { x: x + (q.x - x) * u, y: y + (q.y - y) * u, on: true }; } d -= l; if (l > .5) a = Math.atan2(q.y - y, q.x - x); x = q.x; y = q.y; }
-    if (p.land || p.exitSet) return { x, y, on: d < 1 }; return { x: x + Math.cos(a) * d, y: y + Math.sin(a) * d, on: true };
+  // Where a flying plane will be every gap seconds, n times, if nothing changes. Stops early once it is down or gone.
+  ahead(p, gap, n) {
+    const out = [], step = KINDS[p.kind].speed * this.pace * gap, l = p.path; let x = p.x, y = p.y, a = p.a, i = 0;
+    for (let k = 0; k < n; k++) {
+      let go = step; while (i < l.length) { const q = l[i], d = hyp(x, y, q.x, q.y); if (d > .5) a = Math.atan2(q.y - y, q.x - x); if (d >= go) { x += (q.x - x) * go / d; y += (q.y - y) * go / d; go = 0; break; } go -= d; x = q.x; y = q.y; i++; }
+      if (go > 0) { if (p.land || p.exitSet) return out; x += Math.cos(a) * go; y += Math.sin(a) * go; } out.push(x, y);
+    }
+    return out;
   }
   separation() {
-    const fl = this.planes.filter(p => p.state === 'fly'); this.warnIn = (this.warnIn || 0) - 1; const look = this.warnIn <= 0; if (look) { this.warnIn = 6; for (const p of fl) p.warn = 0; } // looking ahead is slow work, so not on every step
+    const fl = this.planes.filter(p => p.state === 'fly'); this.warnIn = (this.warnIn || 0) - 1; const look = this.warnIn <= 0; if (look) { this.warnIn = 6; for (const p of fl) { p.warn = 0; p.next = this.ahead(p, .4, 9); } } // looking ahead is slow work, so not on every step
     for (let i = 0; i < fl.length; i++) for (let j = i + 1; j < fl.length; j++) {
       const p = fl[i], q = fl[j], need = KINDS[p.kind].r + KINDS[q.kind].r, d = hyp(p.x, p.y, q.x, q.y); if (d > 520) continue;
       if (p.safe > 0 || q.safe > 0) continue;
       if (d < need) { p.safe = q.safe = 5; this.strike('close', p, q); if (this.over) return; continue; }
-      if (look) for (let t = .4; t <= 3.6; t += .4) { const a = this.at(p, t), b = this.at(q, t); if (!a.on || !b.on) break; if (hyp(a.x, a.y, b.x, b.y) < need + 8) { const w = t < 1.8 ? 2 : 1; p.warn = Math.max(p.warn, w); q.warn = Math.max(q.warn, w); break; } }
+      if (look) for (let k = 0, a = p.next, b = q.next, n = Math.min(a.length, b.length); k < n; k += 2) if (hyp(a[k], a[k + 1], b[k], b[k + 1]) < need + 8) { const w = k < 8 ? 2 : 1; p.warn = Math.max(p.warn, w); q.warn = Math.max(q.warn, w); break; }
     }
   }
 

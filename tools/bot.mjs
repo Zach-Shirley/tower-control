@@ -23,8 +23,8 @@ export class Bot {
   edge(p) { return Math.min(p.x, W - p.x, p.y, H - p.y) < 120 ? 6 : 0; }
   // how bad is it if p flew this list of points? null means its current line
   conflict(p, pts, look) {
-    const g = this.g, sp = KINDS[p.kind].speed * g.pace, me = pts ? { ...p, path: pts, land: true } : p; let bad = 0;
-    for (const q of g.planes) { if (q === p || q.state !== 'fly') continue; const need = KINDS[p.kind].r + KINDS[q.kind].r + 22; for (let t = .8; t < look; t += .8) { const a = g.at(me, t), b = g.at(q, t); if (!a.on || !b.on) break; if (hyp(a.x, a.y, b.x, b.y) < need) { bad += 30 + (look - t); break; } } }
+    const g = this.g, n = Math.ceil(look / .8), a = g.ahead(pts ? { ...p, path: pts, land: true } : p, .8, n); let bad = 0; if (this.stamp !== g.t) { this.stamp = g.t; this.cache = {}; }
+    for (const q of g.planes) { if (q === p || q.state !== 'fly') continue; const need = KINDS[p.kind].r + KINDS[q.kind].r + 22, b = this.cache[q.id] ??= g.ahead(q, .8, n), m = Math.min(a.length, b.length); for (let k = 0; k < m; k += 2) if (hyp(a[k], a[k + 1], b[k], b[k + 1]) < need) { bad += 30 + look - .4 * k; break; } }
     return bad;
   }
   len(pts, p) { let d = 0, x = p.x, y = p.y; for (const q of pts) { d += hyp(x, y, q.x, q.y); x = q.x; y = q.y; } return d; }

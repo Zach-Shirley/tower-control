@@ -1,0 +1,3 @@
+// Whole shifts played by an automatic player: everything can be finished, and nothing gets stuck.
+import test from 'node:test'; import assert from 'node:assert/strict'; import { AIRPORTS } from '../src/airports.js'; import { play } from '../tools/balance.mjs';
+for (const a of AIRPORTS) test(`${a.name}: every shift can be won with three stars, and ends`, () => { a.shifts.forEach((s, i) => { let best = 0; for (let k = 1; k <= 8 && best < 3; k++) { const r = play(a, s, 'good', k); assert.ok(r.t < 600, `shift ${i + 1} took ${r.t} s`); best = Math.max(best, r.stars); } assert.equal(best, 3, `shift ${i + 1}`); }); const e = play(a, a.endless, 'careless', 2); assert.ok(e.t < 900 && e.n > 3); });
