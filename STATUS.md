@@ -7,8 +7,8 @@
 **In it:** 6 invented airports, 18 shifts of about 2 to 4 minutes, endless at each airport, 4 aircraft, turning and strong wind, storms, fog, snow ploughs. Draw to land, draw to send off. Upright and sideways are the same field turned a quarter, so difficulty is equal. Save key: `tower-control-v1`.
 
 **Checked**
-- 32 rules tests, including every shift won with three stars by an automatic player.
-- 17 browser checks each at 390x844 touch, 812x375 touch and 1366x768 mouse, muted (simulated touch, not a real phone).
+- 33 rules tests, including every shift won with three stars by an automatic player.
+- 18 browser checks each at 390x844 touch, 812x375 touch and 1366x768 mouse, muted (simulated touch, not a real phone).
 - About 72 frames a second at phone size on this PC.
 - Difficulty, 8 plays per shift, before and after the change below: beginner bot wins 94% then 91% of shifts and gets three stars in 56% then 42%; good bot wins 100% both times, three stars in 91% then 73% (same shifts compared). Lowest beginner win rates: Island 2 and 3, 63%.
 - First version was too sparse (2 to 3 planes at once). Now about 4, with 10 to 18 lines a minute.

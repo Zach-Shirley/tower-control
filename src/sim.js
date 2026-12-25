@@ -94,6 +94,8 @@ export class Game {
     if (!pen.fresh && !p.land && !p.exitSet) while (p.path.length && this.inStorm(p.path[p.path.length - 1].x, p.path[p.path.length - 1].y, 38)) p.path.pop(); // leave room to turn away
     return '';
   }
+  // Drops an unfinished line, for when the player is called away. A waiting plane keeps waiting; a flying one flies straight on.
+  cancel(id) { const p = this.find(id); if (!p || !p.pen) return; if (p.state === 'fly' && !p.pen.fresh) this.dropPath(p); else { p.pen = null; if (p.state === 'hold') { p.route = []; p.exitSet = false; } } }
   clip(list) { const i = this.storms.length ? list.findIndex(q => this.inStorm(q.x, q.y)) : -1; if (i >= 0) list.length = i; return i < 0; }
   takeoffEnd(p) { const r = this.runways[p.run], e = r.ends[r.active], o = r.ends[1 - r.active]; return { x: o.x, y: o.y, dx: e.dx, dy: e.dy }; }
   funnelAt(r, x, y) { // where a point sits in the landing funnel of the active end: along (0 at the runway) and across

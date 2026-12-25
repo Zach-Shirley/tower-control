@@ -98,7 +98,9 @@ function letGo() { for (const k of [...pens.keys()]) finish(k); }
 function press(sel, f) { const b = $(sel); let at = -1e9; b.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); at = performance.now(); f(); }); b.addEventListener('click', () => { if (performance.now() - at > 700) f(); b.blur(); }); }
 press('#pause', pause); press('#fast', () => { fast = !fast; if (g) hud(); });
 addEventListener('keydown', e => { if (e.repeat || e.target.matches?.('input')) return; const k = e.key.toLowerCase(); if (k === 'm') { set().sound = !set().sound; save(); sound(); if (g) note(set().sound ? 'Sound on' : 'Sound off', '', 1.2); } if (!g || g.over) return; if (k === 'escape' || k === 'p') paused ? resume() : pause(); if (k === ' ' && !paused && e.target.tagName !== 'BUTTON') { e.preventDefault(); pause(); } if (k === 'f' && !paused) fast = !fast; });
-document.addEventListener('visibilitychange', () => { if (document.hidden && g && !paused && !g.over) pause(); });
+// Leaving the tab or the window drops any line being drawn and pauses. Both events can arrive together; the second finds the game paused already.
+function away() { if (!g || paused || g.over) return; for (const pen of pens.values()) g.cancel(pen.id); pens.clear(); pause(); }
+document.addEventListener('visibilitychange', () => { if (document.hidden) away(); }); addEventListener('blur', away);
 function fit() { view.layout(parseFloat(getComputedStyle($('#bar')).height) || 56); document.body.classList.toggle('wide', view.wide); if (g) { hud(true); preload(port); } } addEventListener('resize', fit); addEventListener('orientationchange', fit); view.c.addEventListener('contextlost', e => { e.preventDefault(); if (g) pause(); });
 
 let last = performance.now(), frames = 0;
