@@ -7,7 +7,7 @@ export async function open(port, limit = 110) {
   for (let i = 0; i < 150; i++) { try { if ((await fetch(url)).ok) break; } catch { /* not yet */ } await new Promise(r => setTimeout(r, 200)); }
   const b = await quiet(await chromium.launch({ channel: 'chromium', args: [...QUIET_ARGS, '--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] })), errors = [];
   const page = async (size, init) => { const c = await b.newContext(SIZES[size]); if (init) await c.addInitScript(init); const p = await c.newPage(); p.setDefaultTimeout(60000); p.on('pageerror', e => errors.push(String(e))); p.on('console', m => { if (m.type() === 'error' && !/404|Failed to load/.test(m.text())) errors.push(m.text()); }); p.on('response', r => { if (r.status() >= 400) errors.push(r.status() + ' ' + r.url()); }); await p.goto(url); await p.waitForFunction('window.tower'); return p; };
-  return { b, url, page, errors, end: async () => { await b.close(); srv.kill(); process.exit(process.exitCode || 0); } };
+  return { b, url, page, errors, stop: () => srv.kill(), end: async () => { await b.close(); srv.kill(); process.exit(process.exitCode || 0); } };
 }
 // Lets an automatic player run the open game for some seconds without drawing.
 export const drive = (p, secs, skill = 'average') => p.evaluate(async ([secs, skill]) => { const { Bot } = await import('/tools/bot.mjs'), g = tower.g; if (window.botFor !== g) { window.botFor = g; window.bot = new Bot(g, skill, 5); } const end = g.t + secs; while (!g.over && g.t < end) { window.bot.update(); g.step(1 / 60); } return { t: g.t, n: g.handled, strikes: g.strikes, over: g.over }; }, [secs, skill]);
