@@ -18,7 +18,7 @@ function home() {
   on('.port', b => { const i = +b.dataset.i, a = AIRPORTS[i]; if (i === 0 && !total(a)) start(a, 0); else shifts(a); }); on('[data-how]', () => how(home)); on('[data-set]', () => settings(home)); if (nextUp > 0) preload(AIRPORTS[nextUp]);
 }
 function shifts(a) {
-  preload(a); const n = done(a);
+  g = null; preload(a); const n = done(a);
   show(`<div class="card"><h2>${a.name}</h2><p>${a.blurb}</p>${a.shifts.map((s, i) => { const ok = i === 0 || set().all || data().stars[key(a, i - 1)]; return `<button class="shift" data-s="${i}" ${ok ? '' : 'disabled'}><span><b>${s.name}</b><small>${ok ? s.planes + ' planes' : 'Finish the shift before'}</small></span>${starText(data().stars[key(a, i)] || 0)}</button>`; }).join('')}
   <button class="shift" data-s="-1" ${n >= 2 || set().all ? '' : 'disabled'}><span><b>Endless</b><small>${n >= 2 || set().all ? (data().best[a.id] ? `Best: ${data().best[a.id]} planes` : 'How many can you handle?') : 'Finish two shifts'}</small></span></button><button class="btn" data-back>All airports</button></div>`, true); $('#game').hidden = true;
   on('.shift', b => start(a, +b.dataset.s)); on('[data-back]', home);
@@ -91,8 +91,10 @@ function refuse(pen, why) { if (!why || pen.said === why) return; pen.said = why
 canvas.addEventListener('pointerdown', e => { if (!g || g.over || paused || (e.pointerType === 'mouse' && e.button)) return; const q = view.toField(e.clientX, e.clientY), p = g.pick(q.x, q.y, Math.max(52, 36 / view.k)); if (!p || [...pens.values()].some(v => v.id === p.id)) return; if (!g.begin(p.id, q.x, q.y)) return; try { canvas.setPointerCapture(e.pointerId); } catch { /* scripted touch */ } pens.set(e.pointerId, { id: p.id, said: '' }); play('grab'); e.preventDefault(); });
 canvas.addEventListener('pointermove', e => { const pen = pens.get(e.pointerId); if (!pen || !g || paused) return; const all = e.getCoalescedEvents?.() || []; for (const m of all.length ? all : [e]) { const q = view.toField(m.clientX, m.clientY), r = g.extend(pen.id, q.x, q.y); if (r === 'land' || r === 'exit') { play('snap'); navigator.vibrate?.(12); const s = data().seen; if (r === 'land' && !s.land) { s.land = 1; save(); note('It will land by itself. Bring the next ones in the same way.', '', 4, 2); } if (r === 'exit' && !s.depart) { s.depart = 1; save(); } finish(e.pointerId); return; } refuse(pen, r); } });
 function finish(pid) { const pen = pens.get(pid); if (!pen) return; pens.delete(pid); g?.end(pen.id); }
-for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(t, e => finish(e.pointerId));
-function letGo() { for (const k of [...pens.keys()]) finish(k); }
+// An interrupted line never clears a waiting plane for take-off. A flying plane keeps what was drawn.
+function drop(pid) { const pen = pens.get(pid); if (pen && g?.find(pen.id)?.state === 'hold') { pens.delete(pid); g.cancel(pen.id); } else finish(pid); }
+for (const t of ['pointerup', 'lostpointercapture']) canvas.addEventListener(t, e => finish(e.pointerId)); canvas.addEventListener('pointercancel', e => drop(e.pointerId));
+function letGo() { for (const k of [...pens.keys()]) drop(k); }
 
 // These act on the press, not the click: right after drawing a line a browser can swallow the click. Keyboard presses still arrive as clicks.
 function press(sel, f) { const b = $(sel); let at = -1e9; b.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); at = performance.now(); f(); }); b.addEventListener('click', () => { if (performance.now() - at > 700) f(); b.blur(); }); }
