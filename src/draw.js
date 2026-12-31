@@ -31,7 +31,8 @@ export class View {
     X.fillStyle = '#060a0c50'; const O = 1200; X.beginPath(); X.rect(-O, -O, W + 2 * O, H + 2 * O); X.rect(0, 0, W, H); X.fill('evenodd');
     X.strokeStyle = '#ffffff26'; X.lineWidth = 1.5 * px; X.strokeRect(0, 0, W, H);
     const held = (ui.held || []).map(id => g.find(id)).filter(Boolean);
-    for (const r of g.runways) this.taxiway(r); for (const r of [...g.runways].sort((a, b) => g.open(a) - g.open(b))) this.runway(g, r); for (const q of g.pads) this.pad(g, q, held);
+    for (const r of g.runways) this.taxiway(r, g.mods.built, T); for (const r of [...g.runways].sort((a, b) => g.open(a) - g.open(b))) this.runway(g, r); for (const q of g.pads) this.pad(g, q, held);
+    if (g.mods.built.lights) for (const r of g.runways) this.lights(g, r, T); if (g.mods.built.radar) this.radar(T);
     for (const r of g.runways) this.funnel(g, r, held); for (const e of g.exits) this.gate(g, e, held);
     for (const p of held) if (p.pen && p.pen.raw && p.pen.live) this.finger(p.pen);
     for (const p of g.planes) this.path(g, p, held.includes(p));
@@ -42,9 +43,16 @@ export class View {
     for (let i = this.pops.length - 1; i >= 0; i--) { const q = this.pops[i]; q.t += dt; if (q.t > 1.5) { this.pops.splice(i, 1); continue; } const u = q.t / 1.5, up = 34 * px * (1 - (1 - u) * (1 - u)); X.globalAlpha = Math.min(1, 3 * (1 - u)); const x = q.x + (this.wide ? up : 0), y = q.y - (this.wide ? 0 : up); this.text(q.s, x + px, y + px, 17 * px, '#0008'); this.text(q.s, x, y, 17 * px, q.color); X.globalAlpha = 1; }
     if (g.airport.look === 'snow' && ui.shake !== false) this.snow(T);
   }
-  taxiway(r) {
+  // --- what a grown airport has added
+  lights(g, r, T) { // rows of lamps leading in to both ends, flashing toward the runway
+    const X = this.x, n = g.mods.built.lights; for (const e of r.ends) { X.save(); X.translate(e.x, e.y); X.rotate(Math.atan2(e.dy, e.dx)); for (let i = 1; i <= 5; i++) { const x = -14 - i * 24, hot = (5 - i) === Math.floor(T * 7 % 9), w = 9 + i * 3; X.fillStyle = '#6c7376'; X.fillRect(x - 1.5, -w, 3, w * 2); for (let y = -w; y <= w; y += w / n) { X.fillStyle = '#fff3c4'; X.globalAlpha = hot ? .5 : .16; X.beginPath(); X.arc(x, y, 8, 0, TAU); X.fill(); X.globalAlpha = 1; X.fillStyle = hot ? '#ffffff' : '#ffe08a'; X.beginPath(); X.arc(x, y, 2.6, 0, TAU); X.fill(); } } X.restore(); }
+  }
+  radar(T) { const X = this.x; X.save(); X.translate(212, 745); X.fillStyle = '#0004'; X.beginPath(); X.arc(5, 7, 27, 0, TAU); X.fill(); X.fillStyle = '#c9cfcd'; X.beginPath(); X.arc(0, 0, 26, 0, TAU); X.fill(); X.fillStyle = '#9ea7a6'; X.beginPath(); X.arc(0, 0, 18, 0, TAU); X.fill(); X.rotate(T * 1.6); X.fillStyle = GREEN; X.globalAlpha = .13; X.beginPath(); X.moveTo(0, 0); X.arc(0, 0, 74, -.42, .42); X.fill(); X.globalAlpha = 1; X.fillStyle = '#b3242f'; X.beginPath(); X.moveTo(3, -24); X.quadraticCurveTo(15, 0, 3, 24); X.lineTo(-4, 24); X.quadraticCurveTo(7, 0, -4, -24); X.fill(); X.fillStyle = '#39444a'; X.fillRect(-7, -3, 16, 6); X.restore(); }
+  taxiway(r, built = {}, T = 0) {
     const X = this.x, L = r.len, s = r.side; X.save(); X.translate(r.x, r.y); X.rotate(r.ang);
     X.fillStyle = '#4d5355'; X.fillRect(-L / 2 - 14, s * 54 - 15, L + 28, 30); for (const x of [-L / 2 + 4, L / 2 - 4]) X.fillRect(x - 15, Math.min(0, s * 54), 30, 54);
+    for (let i = 0; i < (built.turnoff || 0); i++) for (const e of [-1, 1]) { const x = e * (L * .13 + i * 58); X.strokeStyle = '#4d5355'; X.lineWidth = 24; X.beginPath(); X.moveTo(x - e * 34, 0); X.quadraticCurveTo(x, s * 6, x + e * 22, s * 54); X.stroke(); X.strokeStyle = '#8ef0b0'; X.lineWidth = 2; X.setLineDash([5, 6]); X.beginPath(); X.moveTo(x - e * 34, 0); X.quadraticCurveTo(x, s * 6, x + e * 22, s * 54); X.stroke(); X.setLineDash([]); }
+    for (let i = 0; i < (built.crew || 0) * 2; i++) { const u = (T * .035 + i * .29 + r.i * .13) % 1, back = u > .5, x = (back ? 1.5 - 2 * u : 2 * u - .5) * L * .8, y = s * (54 + (back ? 8 : -8)), k = back ? -1 : 1; X.fillStyle = '#0005'; X.fillRect(x - 9, y - 3, 22, 11); X.fillStyle = i % 2 ? '#ffb43a' : '#f3f1ec'; X.fillRect(x - 11, y - 5, 22, 10); X.fillStyle = '#29343a'; X.fillRect(x + k * 6 - 2.5, y - 4, 5, 8); }
     X.strokeStyle = '#d9b84a99'; X.lineWidth = 1.6; X.beginPath(); X.moveTo(-L / 2, s * 54); X.lineTo(L / 2, s * 54); X.stroke();
     X.restore();
   }
@@ -62,9 +70,9 @@ export class View {
     for (let i = 0; i < 2; i++) { const e = r.ends[i], n = Math.round((Math.atan2(e.dy, e.dx) * 180 / Math.PI + 90 + 720) % 360 / 10) || 36, a = Math.atan2(e.dy, e.dx) + Math.PI / 2; X.save(); X.translate(e.x + e.dx * 46, e.y + e.dy * 46); X.rotate(a); X.font = '700 22px B612, sans-serif'; X.textAlign = 'center'; X.textBaseline = 'middle'; X.fillStyle = '#e9e7df'; X.fillText(String(n).padStart(2, '0'), 0, 0); X.restore(); }
   }
   funnel(g, r, held) {
-    if (!g.open(r)) return; const X = this.x, e = r.ends[r.active], T = this.time, take = held.find(p => !p.dep), can = take && r.kinds.includes(take.kind), soon = g.plow && g.plow.r === r.i, col = soon ? AMBER : GREEN; if (take && !can) return;
+    if (!g.open(r)) return; const X = this.x, e = r.ends[r.active], T = this.time, take = held.find(p => !p.dep), can = take && r.kinds.includes(take.kind), soon = g.plow && g.plow.r === r.i, col = soon ? AMBER : GREEN, MO = MOUTH * g.mods.mouth; if (take && !can) return;
     X.save(); X.translate(e.x, e.y); X.rotate(Math.atan2(e.dy, e.dx)); const a = can ? .34 + .1 * Math.sin(T * 7) : .17;
-    X.beginPath(); X.moveTo(-20, -24); X.lineTo(-FUNNEL, -MOUTH); X.quadraticCurveTo(-FUNNEL + 26, 0, -FUNNEL, MOUTH); X.lineTo(-20, 24); X.closePath(); X.fillStyle = col; X.globalAlpha = a; X.fill(); X.globalAlpha = can ? .95 : .5; X.strokeStyle = col; X.lineWidth = 1.6 * this.px; X.stroke();
+    X.beginPath(); X.moveTo(-20, -24); X.lineTo(-FUNNEL, -MO); X.quadraticCurveTo(-FUNNEL + 26, 0, -FUNNEL, MO); X.lineTo(-20, 24); X.closePath(); X.fillStyle = col; X.globalAlpha = a; X.fill(); X.globalAlpha = can ? .95 : .5; X.strokeStyle = col; X.lineWidth = 1.6 * this.px; X.stroke();
     X.lineWidth = 7; X.lineJoin = 'round'; X.lineCap = 'round'; for (let i = 0; i < 3; i++) { const u = (i + T * .55 % 1) / 3, x = -FUNNEL + 34 + u * (FUNNEL - 70), s = 26 - 13 * u; X.globalAlpha = Math.sin(u * Math.PI) * (can ? 1 : .75); X.beginPath(); X.moveTo(x - s * .7, -s); X.lineTo(x, 0); X.lineTo(x - s * .7, s); X.stroke(); } X.restore();
   }
   pad(g, q, held) { const X = this.x, take = held.some(p => !p.dep && p.kind === 'heli'); X.save(); X.translate(q.x, q.y); X.fillStyle = '#0004'; X.beginPath(); X.arc(4, 5, 49, 0, TAU); X.fill(); X.fillStyle = '#3a4043'; X.beginPath(); X.arc(0, 0, 47, 0, TAU); X.fill(); X.strokeStyle = '#ece9df'; X.lineWidth = 4; X.beginPath(); X.arc(0, 0, 37, 0, TAU); X.stroke(); this.text('H', 0, 0, 44, '#ece9df'); X.strokeStyle = GREEN; X.globalAlpha = take ? 1 : .55; X.lineWidth = (take ? 4 : 2) * this.px; X.setLineDash([12, 9]); X.lineDashOffset = -this.time * 14; X.beginPath(); X.arc(0, 0, 58, 0, TAU); X.stroke(); X.restore(); }

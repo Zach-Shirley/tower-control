@@ -1,6 +1,9 @@
-import { Game, STRIKES, W, H } from './sim.js'; import { AIRPORTS } from './airports.js'; import { View, preload } from './draw.js'; import { data, save, erase } from './store.js'; import { play, setSound } from './audio.js';
+import { Game, STRIKES, W, H } from './sim.js'; import { AIRPORTS } from './airports.js'; import { View, preload } from './draw.js'; import { data, save, erase } from './store.js'; import { play, setSound } from './audio.js'; import * as Grow from './grow.js';
 const $ = s => document.querySelector(s), screen = $('#screen'), view = new View($('#field')), set = () => data().set, key = (a, i) => a.id + i;
-let g = null, port = null, index = 0, paused = false, fast = false, hold = 0, ended = 0, noteUntil = 0, noteRank = 0; const pens = new Map();
+const GROW = -2, ICON = { // drawn on the choice cards
+  north: '<path d="M4 32 34 6M10 38 40 12"/><path d="m12 31 5-4m4-4 5-4m4-4 4-3" stroke-dasharray="none"/>', pad: '<circle cx="22" cy="22" r="16"/><path d="M16 14v16M28 14v16M16 22h12"/>', turnoff: '<path d="M5 14h34"/><path d="M12 14c9 0 11 5 15 18"/><path d="m21 28 6 5 4-7"/>',
+  lights: '<path d="M6 8 26 18v8L6 36M32 22h8"/><circle cx="9" cy="22" r="1.6"/><circle cx="17" cy="22" r="1.6"/><circle cx="25" cy="22" r="1.6"/>', crew: '<path d="M5 14h20v16H5zM25 20h8l6 6v4H25z"/><circle cx="13" cy="32" r="3.4"/><circle cx="32" cy="32" r="3.4"/>', radar: '<circle cx="22" cy="22" r="16"/><circle cx="22" cy="22" r="8"/><path d="M22 22 33 11"/>', safety: '<path d="M22 5 37 11v10c0 9-6 15-15 18C13 36 7 30 7 21V11z"/><path d="m15 21 5 6 9-11"/>' };
+let run = null, g = null, port = null, index = 0, paused = false, fast = false, hold = 0, ended = 0, noteUntil = 0, noteRank = 0; const pens = new Map();
 const NAMES = { close: 'Two planes flew too close together.', fuel: 'A plane ran low on fuel and went to another airport.', wait: 'A waiting plane was never sent off, so its flight was cancelled.' };
 const WHY = { angle: 'Come in through the wide end of the green arrows.', kind: 'That runway is too short for a heavy jet. Use the long one.', pad: 'Helicopters land on the H.', closed: 'That runway is closed right now.', storm: 'Planes can’t fly into the storm. Draw round it.' };
 const TIPS = { heavy: 'Heavy jets are fast and take longer to clear the runway.', heli: 'Helicopters land on the H, from any side.', wind: 'The wind is about to turn. The green arrows will move to the other end.', strong: 'Strong wind is coming. It will close the runway it blows across.', storm: 'A storm is growing. Keep lines away from it.', fog: 'Fog: planes need longer to clear the runway. Leave bigger gaps.', plow: 'A snow plough needs the runway marked amber. Land elsewhere until it’s done.' };
@@ -14,8 +17,32 @@ const on = (sel, f) => screen.querySelectorAll(sel).forEach(b => b.onclick = e =
 function home() {
   g = null; $('#game').hidden = true; const nextUp = AIRPORTS.findIndex((a, i) => isOpen(i) && done(a) < 3);
   show(`<div class="wrap"><div class="top"><div><h1>Tower Control</h1><p>Draw a line to land each plane. Keep them apart as the sky fills up.</p></div><div class="icons"><button class="icon" data-how aria-label="How to play"><svg viewBox="0 0 24 24"><path d="M9 9a3 3 0 1 1 4.500 2.600c-1 .6-1.500 1.200-1.500 2.400M12 18v.1"/></svg></button><button class="icon" data-set aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.600"/><circle cx="8" cy="17" r="2.600"/></svg></button></div></div>
-  <div class="ports">${AIRPORTS.map((a, i) => `<button class="port" data-i="${i}" ${isOpen(i) ? '' : 'disabled'}><img src="art/${a.id}-card.jpg" alt="" onerror="this.remove()">${isOpen(i) ? `<span class="stars">★ ${total(a)}/9</span>` : ''}<b>${a.name}</b><span>${isOpen(i) ? a.blurb : `Finish two shifts at ${AIRPORTS[i - 1].name} to open`}</span></button>`).join('')}</div></div>`);
-  on('.port', b => { const i = +b.dataset.i, a = AIRPORTS[i]; if (i === 0 && !total(a)) start(a, 0); else shifts(a); }); on('[data-how]', () => how(home)); on('[data-set]', () => settings(home)); if (nextUp > 0) preload(AIRPORTS[nextUp]);
+  <div class="ports">${growOpen() ? growCard() : ''}${AIRPORTS.map((a, i) => `<button class="port" data-i="${i}" ${isOpen(i) ? '' : 'disabled'}><img src="art/${a.id}-card.jpg" alt="" onerror="this.remove()">${isOpen(i) ? `<span class="stars">★ ${total(a)}/9</span>` : ''}<b>${a.name}</b><span>${isOpen(i) ? a.blurb : `Finish two shifts at ${AIRPORTS[i - 1].name} to open`}</span></button>`).join('')}${growOpen() ? '' : growCard()}</div></div>`);
+  on('[data-grow]', growMenu);
+  on('.port[data-i]', b => { const i = +b.dataset.i, a = AIRPORTS[i]; if (i === 0 && !total(a)) start(a, 0); else shifts(a); }); on('[data-how]', () => how(home)); on('[data-set]', () => settings(home)); if (nextUp > 0) preload(AIRPORTS[nextUp]);
+}
+// --- Grow an airport
+const growOpen = () => set().all || !!data().stars[key(AIRPORTS[0], 0)] || !!data().grow.run, pax = n => Math.round(n).toLocaleString('en');
+function growCard() { const s = data().grow, ok = growOpen(); return `<button class="port grow" data-grow ${ok ? '' : 'disabled'}><img src="art/rivers-card.jpg" alt="" onerror="this.remove()">${s.best ? `<span class="stars">Best ${pax(s.best)}</span>` : ''}<b>Grow an airport</b><span>${!ok ? `Finish the first shift at ${AIRPORTS[0].name} to open` : s.run ? `Day ${s.run.day}: carry on` : 'Start with one runway. Choose what to add after every day.'}</span></button>`; }
+function growMenu() { const s = data().grow; if (!s.run) { growNew(); return; }
+  show(`<div class="card"><h2>Grow an airport</h2><p>Day ${s.run.day}, ${pax(s.run.score)} passengers so far.</p><button class="btn go" data-go>Carry on</button><button class="btn" data-new>Start a new airport</button><button class="btn" data-back>All airports</button></div>`, true); on('[data-go]', growDay); on('[data-back]', home); let sure = false; on('[data-new]', b => { if (!sure) { sure = true; b.textContent = 'Tap again to close this airport'; return; } growNew(); }); }
+function growNew() { data().grow.run = Grow.fresh(Date.now() % 1e6 + 1); save(); growDay(); }
+// The saved run is the morning of a day or the choice after it, so leaving part way through a day only loses that day.
+function growDay() { run = structuredClone(data().grow.run); if (run.choosing) { growPick(); return; } const d = Grow.day(run); port = d.airport; index = GROW; g = new Game(d.airport, d.shift, { seed: d.seed, strikes: run.strikes, pace: set().slow ? .75 : 1 }); play_(); note(run.day === 1 ? 'Day 1. One runway and a few light planes.' : `Day ${run.day}`, '', 2.6); }
+const strikesText = n => n ? `${n} of ${STRIKES} mistakes used` : 'No mistakes yet';
+function growEnd() {
+  const s = data().grow; run.score += g.score; run.planes += g.landed + g.departed; run.strikes = g.strikes;
+  if (!g.won) { const record = run.score > s.best, was = s.best; s.best = Math.max(s.best, run.score); s.day = Math.max(s.day, run.day); s.run = null; save(); const next = Grow.nextRank(run.score);
+    show(`<div class="card"><h2>${record ? 'New record' : 'Airport closed'}</h2><p>${NAMES[g.why] || ''} That was the third mistake.</p><div class="paxes"><b>${pax(run.score)}</b><span>passengers</span></div><div class="row"><span>It grew into</span><b>${Grow.rank(run.score)}</b></div><div class="row"><span>Reached</span><b>Day ${run.day}</b></div><div class="row"><span>Planes handled</span><b>${run.planes}</b></div>${record ? '' : `<div class="row"><span>Your best</span><b>${pax(was)}</b></div>`}${next ? `<p class="goal">${next[1]} at ${pax(next[0])} passengers</p>` : ''}<div class="duo"><button class="btn go" data-again>Start a new airport</button><button class="btn" data-out>All airports</button></div></div>`, true); on('[data-again]', growNew); on('[data-out]', home); return; }
+  run.choosing = true; s.run = structuredClone(run); save(); growPick();
+}
+function growPick() {
+  const s = data().grow, cards = Grow.offer(run), next = Grow.nextRank(run.score), low = Grow.RANKS.filter(r => run.score >= r[0]).pop()[0], n = k => run.picks[k] || 0, pick = k => { delete run.choosing; Grow.choose(run, k); s.run = run; save(); growDay(); if (k && k !== 'safety') note(`${Grow.PICKS[k].name}: ${Grow.PICKS[k].deal ? 'first planes today' : 'open'}`, '', 3, 2); };
+  g = null;
+  show(`<div class="card pickcard"><h2>${cards.length ? 'What comes next?' : `Day ${run.day} done`}</h2><p>Day ${run.day} done. ${strikesText(run.strikes)}.</p><div class="rank"><b>${pax(run.score)} passengers</b><span>${next ? `${next[1]} at ${pax(next[0])}` : Grow.rank(run.score)}</span><i style="--p:${next ? (run.score - low) / (next[0] - low) : 1}"></i></div>
+  <div class="picks">${cards.map(k => { const c = Grow.PICKS[k]; return `<button class="pick ${c.deal ? 'deal' : ''}" data-k="${k}">${c.deal ? `<img src="art/${k === 'jets' ? 'jet' : 'heavy'}.png" alt="">` : `<svg viewBox="0 0 44 44" aria-hidden="true">${ICON[k]}</svg>`}<span><b>${c.name}${n(k) ? ' 2' : ''}</b><small>${n(k) && k === 'jets' ? 'More jets, and fewer light planes.' : n(k) && k === 'heavies' ? 'More heavy jets, and fewer light planes.' : c.text}</small></span></button>`; }).join('')}</div>${cards.length ? '' : '<button class="btn go" data-on>Next day</button>'}<button class="link" data-out>Save and leave</button></div>`, true);
+  on('[data-out]', home);
+  on('.pick', b => pick(b.dataset.k)); on('[data-on]', () => pick(null));
 }
 function shifts(a) {
   g = null; preload(a); const n = done(a);
@@ -24,8 +51,11 @@ function shifts(a) {
   on('.shift', b => start(a, +b.dataset.s)); on('[data-back]', home);
 }
 function start(a, i) {
-  port = a; index = i; const s = i < 0 ? a.endless : a.shifts[i]; g = new Game(a, s, { seed: i < 0 ? Date.now() % 1e9 : s.seed, pace: set().slow ? .75 : 1 }); preload(a); pens.clear(); paused = false; fast = false; hold = 0; ended = 0; view.pops = []; screen.innerHTML = ''; screen.className = ''; $('#game').hidden = false; $('#note').className = ''; noteUntil = 0; hud(true); fit();
+  port = a; index = i; const s = i < 0 ? a.endless : a.shifts[i]; g = new Game(a, s, { seed: i < 0 ? Date.now() % 1e9 : s.seed, pace: set().slow ? .75 : 1 }); play_();
   if (i !== 0 || a !== AIRPORTS[0]) note(i < 0 ? `${a.name}: endless` : `${a.name}: ${s.name}`, '', 2.4);
+}
+function play_() { // clears the page for the game that was just made
+  preload(port); pens.clear(); paused = false; fast = false; hold = 0; ended = 0; view.pops = []; screen.innerHTML = ''; screen.className = ''; $('#game').hidden = false; $('#note').className = ''; noteUntil = 0; hud(true); fit();
 }
 function how(back) { show(`<div class="card"><h2>How to play</h2><ul class="how"><li>Put your finger on a plane and draw a line through the <b>green arrows</b> to land it.</li><li style="--c:#58c4ff">Draw from a waiting plane to the gate with the <b>same letter</b>. It takes off when the runway is clear, then follows your line.</li><li style="--c:#a9b3b5">Draw again at any time. The bold line is what the plane will fly; tight bends are widened.</li><li style="--c:#ffb43a">An amber or red ring means two planes are about to get too close.</li><li style="--c:#fff">The ring round a waiting plane’s letter is its time to leave. Arriving planes count down their last seconds. <b>Late planes cost the third star</b>, but don’t end the shift.</li><li style="--c:#cf3641">Three mistakes end the shift: planes too close, fuel run out, or a flight never sent off.</li><li style="--c:#a9b3b5">If the runway is still busy, a landing plane flies past. That isn’t a mistake, but you have to bring it round again.</li></ul><button class="btn go" data-ok>Got it</button></div>`, true); on('[data-ok]', back); }
 function settings(back) {
@@ -35,9 +65,10 @@ function settings(back) {
   let sure = false; on('[data-erase]', b => { if (!sure) { sure = true; b.textContent = 'Tap again to erase stars and records'; return; } erase(); home(); });
 }
 const sound = () => setSound(set().volume / 100, set().sound);
-function pause() { if (!g || g.over) return; letGo(); paused = true; show(`<div class="card"><h2>Paused</h2><p>${port.name}: ${index < 0 ? 'endless' : port.shifts[index].name}</p><button class="btn go" data-go>Keep playing</button><button class="btn" data-again>Start this shift again</button><button class="btn" data-how>How to play</button><button class="btn" data-set>Settings</button><button class="btn" data-out>Leave</button></div>`, true); on('[data-go]', resume); on('[data-again]', () => start(port, index)); on('[data-how]', () => how(pause)); on('[data-set]', () => settings(pause)); on('[data-out]', () => shifts(port)); }
+function pause() { if (!g || g.over) return; letGo(); paused = true; show(`<div class="card"><h2>Paused</h2><p>${index === GROW ? `Grow an airport: day ${run.day}` : `${port.name}: ${index < 0 ? 'endless' : port.shifts[index].name}`}</p><button class="btn go" data-go>Keep playing</button><button class="btn" data-again>${index === GROW ? 'Start this day again' : 'Start this shift again'}</button><button class="btn" data-how>How to play</button><button class="btn" data-set>Settings</button><button class="btn" data-out>Leave</button></div>`, true); on('[data-go]', resume); on('[data-again]', () => index === GROW ? growDay() : start(port, index)); on('[data-how]', () => how(pause)); on('[data-set]', () => settings(pause)); on('[data-out]', () => index === GROW ? home() : shifts(port)); }
 function resume() { paused = false; screen.innerHTML = ''; screen.className = ''; last = performance.now(); }
 function result() {
+  if (index === GROW) { growEnd(); return; }
   const s = data(), end = index < 0, n = g.landed + g.departed, k = key(port, index), at = AIRPORTS.indexOf(port); let head, sub, record = false, opened = null;
   if (end) { record = n > (s.best[port.id] || 0); if (record) s.best[port.id] = n; head = record ? 'New record' : 'Shift over'; sub = `You handled ${n} planes. ${record ? '' : `Your best is ${s.best[port.id]}.`}`; }
   else if (g.won) { const before = AIRPORTS.map((_, i) => isOpen(i)); s.stars[k] = Math.max(s.stars[k] || 0, g.stars()); head = g.stars() === 3 ? 'Perfect shift' : 'Shift complete'; const i = AIRPORTS.findIndex((_, i) => isOpen(i) && !before[i]); if (i > 0) opened = AIRPORTS[i]; sub = opened ? `${opened.name} is now open.` : g.stars() === 3 ? g.late ? 'No mistakes, and nearly everyone on time.' : 'No mistakes, and everyone on time.' : g.strikes ? 'Finish with no mistakes for three stars.' : `${g.late} planes were late. ${g.lateLimit === 1 ? 'Only one' : `Up to ${g.lateLimit}`} can be for three stars.`; }
@@ -53,8 +84,8 @@ function react() {
     case 'incoming': play('incoming'); break;
     case 'waiting': play('waiting'); break;
     case 'arrived': { const p = g.find(e.id); if (p && TIPS[p.kind]) tip(p.kind); break; }
-    case 'landed': view.pop(e.x, e.y, e.quick ? '+150' : '+100', '#fff'); play('touch'); break;
-    case 'departed': { const x = Math.max(70, Math.min(W - 70, e.x)), y = Math.max(70, Math.min(H - 70, e.y)); view.pop(x, y, e.quick ? '+150' : '+100', '#fff'); play('done'); break; }
+    case 'landed': view.pop(e.x, e.y, `+${e.pts}`, '#fff'); play('touch'); break;
+    case 'departed': { const x = Math.max(70, Math.min(W - 70, e.x)), y = Math.max(70, Math.min(H - 70, e.y)); view.pop(x, y, `+${e.pts}`, '#fff'); play('done'); break; }
     case 'takeoff': play('takeoff'); break;
     case 'goaround': { const p = g.find(e.id); if (p) view.pop(p.x, p.y, 'Runway busy', '#ffd08a'); note('Runway busy, so it flew past. Bring it round again.', 'warn', 3, 2); play('around'); break; }
     case 'late': { view.pop(e.x, e.y, 'Late', '#ffd08a'); if (index >= 0 && g.late === g.lateLimit + 1 && !g.strikes) note('Too many late planes for three stars now. The shift goes on.', '', 3.5, 1); else if (index >= 0 && !data().seen.late) { data().seen.late = 1; save(); note(`A plane is late. Up to ${g.lateLimit} can be late for three stars.`, 'warn', 4.5, 2); } break; }
@@ -72,7 +103,8 @@ function react() {
 let shown = {}; function put(k, v, f) { if (shown[k] !== v) { shown[k] = v; f(v); } }
 function hud(reset) {
   if (reset) shown = {}; const n = g.landed + g.departed;
-  put('n', index < 0 ? n : `${g.handled} / ${g.total}`, v => { $('#count b').textContent = v; if (index < 0) $('#count span').textContent = 'planes handled'; });
+  put('n', index === -1 ? n : `${g.handled} / ${g.total}`, v => { $('#count b').textContent = v; if (index === -1) $('#count span').textContent = 'planes handled'; });
+  if (index === GROW) put('d', g.score, v => { $('#count span').innerHTML = `Day ${run.day}<em> · ${pax(run.score + v)} passengers</em>`; });
   if (index >= 0) put('s', g.reach(), v => { $('#count span').innerHTML = '★'.repeat(v) + `<i>${'★'.repeat(3 - v)}</i>`; $('#count span').className = 'reach'; $('#count').setAttribute('aria-label', `${v} stars still possible`); }); else $('#count span').className = '';
   put('k', g.strikes, v => { $('#strikes').innerHTML = [0, 1, 2].map(i => `<i class="${i < v ? 'on' : ''}"></i>`).join(''); $('#strikes').setAttribute('aria-label', `${v} of 3 mistakes`); });
   const w = g.pendingWind, a = (w || g.wind).ang + Math.PI / 2 - (view.wide ? Math.PI / 2 : 0), left = w ? Math.ceil(w.at - g.t) : 0; put('w', Math.round(a * 100) + '/' + left, () => { $('#needle').style.transform = `rotate(${a}rad)`; $('#wind').className = w ? 'soon' : ''; $('#wind span').textContent = w ? `turns in ${left}` : g.wind.strong ? 'strong wind' : 'wind'; $('#wind').setAttribute('aria-label', w ? `Wind changes in ${left} seconds` : 'Wind direction'); });
