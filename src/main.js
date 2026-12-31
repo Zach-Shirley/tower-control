@@ -104,7 +104,7 @@ let shown = {}; function put(k, v, f) { if (shown[k] !== v) { shown[k] = v; f(v)
 function hud(reset) {
   if (reset) shown = {}; const n = g.landed + g.departed;
   put('n', index === -1 ? n : `${g.handled} / ${g.total}`, v => { $('#count b').textContent = v; if (index === -1) $('#count span').textContent = 'planes handled'; });
-  if (index === GROW) put('d', g.score, v => { $('#count span').innerHTML = `Day ${run.day}<em> · ${pax(run.score + v)} passengers</em>`; });
+  if (index === GROW) put('d', g.score, v => { $('#count span').innerHTML = `Day ${run.day}<em> · ${pax(run.score + v)} <u>passengers</u></em>`; });
   if (index >= 0) put('s', g.reach(), v => { $('#count span').innerHTML = '★'.repeat(v) + `<i>${'★'.repeat(3 - v)}</i>`; $('#count span').className = 'reach'; $('#count').setAttribute('aria-label', `${v} stars still possible`); }); else $('#count span').className = '';
   put('k', g.strikes, v => { $('#strikes').innerHTML = [0, 1, 2].map(i => `<i class="${i < v ? 'on' : ''}"></i>`).join(''); $('#strikes').setAttribute('aria-label', `${v} of 3 mistakes`); });
   const w = g.pendingWind, a = (w || g.wind).ang + Math.PI / 2 - (view.wide ? Math.PI / 2 : 0), left = w ? Math.ceil(w.at - g.t) : 0; put('w', Math.round(a * 100) + '/' + left, () => { $('#needle').style.transform = `rotate(${a}rad)`; $('#wind').className = w ? 'soon' : ''; $('#wind span').textContent = w ? `turns in ${left}` : g.wind.strong ? 'strong wind' : 'wind'; $('#wind').setAttribute('aria-label', w ? `Wind changes in ${left} seconds` : 'Wind direction'); });
